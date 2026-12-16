@@ -158,8 +158,11 @@ button {
 }
 
 .catalog-categories {
-  display: flex;
-  flex-direction: column;
+  /* Three to a column, so five or six categories still fit the panel's height. */
+  display: grid;
+  grid-template-rows: repeat(3, auto);
+  grid-auto-flow: column;
+  align-content: start;
   gap: 6px;
   flex: none;
 }
@@ -647,6 +650,7 @@ button.primary {
   margin: 0;
   font-size: 12px;
   color: #6b7780;
+}
 
 /* Plans */
 
@@ -739,4 +743,22 @@ button.primary {
   align-items: center;
   gap: 6px;
   padding: 4px 8px;
+}
+
+/* Side panel: a cabinet run's countertop. */
+
+.side-panel-swatches {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.side-panel-swatch-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+}
+
+.side-panel-swatch-grid .swatch {
+  width: auto;
 }

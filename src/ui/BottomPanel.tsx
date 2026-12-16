@@ -1,5 +1,5 @@
 import { Fragment, useState, type ReactNode } from 'react';
-import { catalogCategory, catalogEntry, openingCatalog, type OpeningEntry } from '../core/catalog';
+import { catalogCategory, catalogEntry, openingCatalog, type CatalogCategory, type OpeningEntry } from '../core/catalog';
 import { STAIRS_NEED_LEVEL_ABOVE, type ToolName } from '../core/editor';
 import { STAIRS_ID } from '../core/stairs';
 import { FLOORS, PAINT, SIDING, type SwatchSet } from '../core/swatches';
@@ -8,7 +8,6 @@ import { ItemThumbnail } from './ItemThumbnail';
 import { OpeningThumbnail } from './OpeningThumbnail';
 import { SwatchPicker } from './SwatchPicker';
 
-const FURNITURE = catalogCategory('furniture');
 const STAIRS = catalogEntry(STAIRS_ID)!;
 
 const OPENING_GROUPS: { label: string; entries: OpeningEntry[] }[] = [
@@ -19,21 +18,25 @@ const OPENING_GROUPS: { label: string; entries: OpeningEntry[] }[] = [
 
 type Mode = 'build' | 'decorate';
 
-type DecorateCategory = 'paint' | 'floor' | 'siding' | 'furniture';
+type SwatchCategory = 'paint' | 'floor' | 'siding';
+type DecorateCategory = SwatchCategory | Exclude<CatalogCategory, 'stairs'>;
 
-/** The Decorate catalog's categories. Kitchen comes later. */
+/** The Decorate catalog's categories. */
 const DECORATE_CATEGORIES: readonly { id: DecorateCategory; name: string }[] = [
   { id: 'paint', name: PAINT.name },
   { id: 'floor', name: FLOORS.name },
   { id: 'siding', name: SIDING.name },
+  { id: 'kitchen', name: 'Kitchen' },
   { id: 'furniture', name: 'Furniture' },
 ];
 
-const SWATCH_SETS: Record<Exclude<DecorateCategory, 'furniture'>, SwatchSet> = {
+const SWATCH_SETS: Record<SwatchCategory, SwatchSet> = {
   paint: PAINT,
   floor: FLOORS,
   siding: SIDING,
 };
+
+const isSwatchCategory = (category: DecorateCategory): category is SwatchCategory => category in SWATCH_SETS;
 
 const BUILD_TOOLS: { tool: ToolName; label: string; icon: ReactNode }[] = [
   {
@@ -168,15 +171,21 @@ export function BottomPanel() {
                 </button>
               ))}
             </nav>
-            {category === 'furniture' ? (
+            {isSwatchCategory(category) ? (
+              <SwatchPicker set={SWATCH_SETS[category]} />
+            ) : (
               <div className="catalog-items">
-                {FURNITURE.map((entry) => (
+                {catalogCategory(category).map((entry) => (
                   <button
                     key={entry.id}
                     type="button"
                     className={`catalog-item${placing === entry.id ? ' active' : ''}`}
                     aria-pressed={placing === entry.id}
-                    title={`Drag a ${entry.name.toLowerCase()} into a room`}
+                    title={
+                      category === 'kitchen'
+                        ? `Drag a ${entry.name.toLowerCase()} against a wall or beside another cabinet`
+                        : `Drag a ${entry.name.toLowerCase()} into a room`
+                    }
                     // Pressing picks the item up: drag it into the view and let go, or click and then click the floor.
                     onPointerDown={(e) => {
                       if (e.button !== 0) return;
@@ -189,8 +198,6 @@ export function BottomPanel() {
                   </button>
                 ))}
               </div>
-            ) : (
-              <SwatchPicker set={SWATCH_SETS[category]} />
             )}
           </>
         )}

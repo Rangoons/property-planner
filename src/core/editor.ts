@@ -43,7 +43,17 @@ import {
   type OpeningSpot,
   type OpeningView,
 } from './openings';
-import { itemSize, itemView, itemViews, normalizeRotation, snapItemPosition, type ItemView } from './items';
+import {
+  itemSize,
+  itemView,
+  itemViews,
+  normalizeRotation,
+  resizeItem,
+  snapItem,
+  type ItemPlacement,
+  type ItemView,
+} from './items';
+import { cabinetRuns, countertops, runOf, RUN_OPTIONS, type CabinetRun, type Countertop } from './runs';
 import {
   floorHoles,
   hasLevelAbove,
@@ -128,8 +138,21 @@ export type SelectionView =
    * (along y), e.g. `12' 6"`; null for a room of any other shape.
    */
   | { kind: 'room'; id: Id; name: string; area: string; size: { width: string; length: string } | null }
-  /** `size` is the item's width × depth, e.g. `7' × 3'`. */
-  | { kind: 'item'; id: Id; name: string; size: string; stairs?: StairsView }
+  /**
+   * `size` is the item's width × depth, e.g. `7' × 3'`. `width` is set for
+   * items whose width can be typed, such as cabinets. `heights` lists the
+   * heights the item can take, in feet, or is null when its height is fixed.
+   */
+  | {
+      kind: 'item';
+      id: Id;
+      name: string;
+      size: string;
+      width: string | null;
+      height: number;
+      heights: readonly number[] | null;
+      stairs?: StairsView;
+    }
   /**
    * A door, window or doorless opening. Sizes are formatted, e.g. `2' 6"`;
    * `sillHeight` is null for doors and openings, which stand on the floor.
@@ -170,7 +193,7 @@ export const STAIRS_NEED_LEVEL_ABOVE =
  * A size field in the side panel: a selected wall's length, a selected
  * rectangular room's inside width (along x) or length (along y), a
  * selected opening's width, height or sill height, selected stairs' width,
- * or the current level's ceiling height.
+ * a selected item's width (cabinets), or the current level's ceiling height.
  */
 export type SizeField =
   | 'wallLength'
@@ -180,9 +203,10 @@ export type SizeField =
   | 'openingHeight'
   | 'openingSill'
   | 'stairWidth'
+  | 'itemWidth'
   | 'ceilingHeight';
 
-const SIZE_FIELD_KIND: Record<Exclude<SizeField, 'ceilingHeight' | 'stairWidth'>, Selection['kind']> = {
+const SIZE_FIELD_KIND: Record<Exclude<SizeField, 'ceilingHeight' | 'stairWidth' | 'itemWidth'>, Selection['kind']> = {
   wallLength: 'wall',
   roomWidth: 'room',
   roomLength: 'room',
@@ -289,7 +313,8 @@ export type Command =
   | { type: 'sideWall'; face: WallFace; siding: SwatchId }
   /** A catalog item, at an exact position (the tool snaps before sending this). */
   | { type: 'placeItem'; levelId: Id; catalogId: string; position: Vec2; rotationDeg: number; itemId?: Id }
-  | { type: 'moveItem'; itemId: Id; position: Vec2 }
+  /** Moves an item, turning it to `rotationDeg` if given. */
+  | { type: 'moveItem'; itemId: Id; position: Vec2; rotationDeg?: number }
   /** Turns an item by `byDeg`, counterclockwise from above. Stairs turn only in quarter turns. */
   | { type: 'rotateItem'; itemId: Id; byDeg: number }
   /** Turns stairs to climb toward `direction`. */
@@ -297,6 +322,12 @@ export type Command =
   /** Ignored outside MIN_STAIR_WIDTH to MAX_STAIR_WIDTH. */
   | { type: 'setStairWidth'; itemId: Id; width: number }
   | { type: 'deleteItem'; itemId: Id }
+  /** Changes an item's width (snapped to its steps) or height (one of its heights), where its catalog entry allows. */
+  | { type: 'setItemSize'; itemId: Id; width?: number; height?: number }
+  /** Gives the whole run of the item a countertop swatch. */
+  | { type: 'setRunCountertop'; itemId: Id; countertop: SwatchId }
+  /** Sets the seating overhang of the item's run, used when the run is an island; 0 for none. */
+  | { type: 'setRunSeating'; itemId: Id; inches: number }
   /** A door, window or opening from the catalog, at an exact spot on a wall (the tool snaps before sending this). */
   | { type: 'placeOpening'; levelId: Id; style: string; wallId: Id; offset: number; openingId?: Id }
   | { type: 'moveOpening'; openingId: Id; wallId: Id; offset: number }
@@ -407,6 +438,10 @@ export interface Queries {
   items(levelId?: Id): ItemView[];
   /** The item being placed from the catalog, where it would land, or null. */
   itemPreview(): ItemView | null;
+  /** The cabinet runs on a level (the current level by default). */
+  cabinetRuns(levelId?: Id): CabinetRun[];
+  /** The countertops over the base cabinets of a level (the current level by default). */
+  countertops(levelId?: Id): Countertop[];
   /** The doors, windows and openings on a level (the current level by default), with one being dragged shown where it is now. */
   openings(levelId?: Id): OpeningView[];
   /** The opening being placed from the catalog, where it would land, or null when it is off any wall. */
@@ -513,9 +548,13 @@ export function createEditor(options: EditorOptions = {}): Editor {
   let justThisWall = false;
   let drag: { from: Vec2; to: Vec2 } | null = null;
   /** The catalog item being placed, and where it would land (null until the pointer is over the plan). */
-  let placing: { catalogId: string; rotationDeg: number; position: Vec2 | null } | null = null;
+  /**
+   * The catalog item being placed: the turn the user gave it, where the
+   * pointer is, and where it would land (null until the pointer is over the plan).
+   */
+  let placing: { catalogId: string; rotationDeg: number; point: Vec2 | null; landing: ItemPlacement | null } | null = null;
   /** The item being dragged: where it was grabbed from its center, and where it would land. */
-  let moving: { itemId: Id; grab: Vec2; position: Vec2 } | null = null;
+  let moving: { itemId: Id; grab: Vec2; landing: ItemPlacement } | null = null;
   /** The opening being placed from the catalog, and where it would land (null while off any wall). */
   let placingOpening: { style: string; spot: OpeningSpot | null } | null = null;
   /** The opening being dragged: where it was grabbed from its center, and where it would land. */
@@ -655,20 +694,16 @@ export function createEditor(options: EditorOptions = {}): Editor {
     cutawayWalls: (facing, levelId) => cutawayWalls(levelById(levelId), facing),
     items: (levelId) => {
       const level = levelById(levelId);
-      const views = itemViews(level, riseOf(level.id));
-      if (!moving) return views;
-      const { itemId, position } = moving;
-      return views.map((v) => (v.itemId === itemId ? { ...v, position } : v));
+      return itemViews(withMoving(level), riseOf(level.id));
     },
     itemPreview: () => {
-      if (!placing?.position) return null;
-      const { catalogId, rotationDeg, position } = placing;
+      if (!placing?.landing) return null;
+      const { catalogId, landing } = placing;
       const entry = catalogEntry(catalogId);
-      return itemView(
-        { id: '', catalogId, position, rotationDeg, options: entry ? defaultOptions(entry) : {} },
-        riseOf(query.currentLevel().id),
-      );
+      return itemView({ id: '', catalogId, ...landing, options: entry ? defaultOptions(entry) : {} }, riseOf(query.currentLevel().id));
     },
+    cabinetRuns: (levelId) => cabinetRuns(withMoving(levelById(levelId))),
+    countertops: (levelId) => countertops(withMoving(levelById(levelId))),
     openings: (levelId) => {
       const level = levelById(levelId);
       if (!movingOpening) return openingViews(level);
@@ -692,12 +727,20 @@ export function createEditor(options: EditorOptions = {}): Editor {
     canRedo: () => future.length > 0,
   };
 
-  /** Where an item would land with its center at `point`, or null if the item or its catalog entry is gone. */
-  const snapItem = (catalogId: string, item: Item | null, rotationDeg: number, point: Vec2): Vec2 | null => {
+  /** The level with the item being dragged where it would land. */
+  const withMoving = (level: Level): Level => {
+    if (!moving || !level.items.some((i) => i.id === moving?.itemId)) return level;
+    const { itemId, landing } = moving;
+    return { ...level, items: level.items.map((i) => (i.id === itemId ? { ...i, ...landing } : i)) };
+  };
+
+  /** Where an item would land with its center at `point`, or null if its catalog entry is gone. */
+  const landing = (catalogId: string, item: Item | null, rotationDeg: number, point: Vec2): ItemPlacement | null => {
     const entry = catalogEntry(catalogId);
     if (!entry) return null;
     const level = query.currentLevel();
-    return snapItemPosition(level, entry, itemSize(entry, item ?? undefined, riseOf(level.id)), rotationDeg, point);
+    const size = itemSize(entry, item ?? undefined, riseOf(level.id));
+    return snapItem(level, entry, size, rotationDeg, point, item?.id);
   };
 
   const levelItem = (itemId: Id): Item | undefined => query.currentLevel().items.find((i) => i.id === itemId);
@@ -763,19 +806,19 @@ export function createEditor(options: EditorOptions = {}): Editor {
   const placeEvent = (event: Exclude<ToolEvent, { type: 'click' }>) => {
     if (placingOpening) return placeOpeningEvent(event);
     if (!placing) return;
-    const position = snapItem(placing.catalogId, null, placing.rotationDeg, event.point);
+    const landed = landing(placing.catalogId, null, placing.rotationDeg, event.point);
     if (event.type !== 'pointerUp') {
       if (event.type === 'pointerDown') dropClickPending = true;
-      placing = { ...placing, position };
+      placing = { ...placing, point: event.point, landing: landed };
       return;
     }
-    const { catalogId, rotationDeg } = placing;
+    const { catalogId } = placing;
     placing = null;
     activeTool = 'select';
-    if (!position) return;
+    if (!landed) return;
     const itemId = newId();
     const levelId = query.currentLevel().id;
-    const next = applyCommand(state, { type: 'placeItem', levelId, catalogId, position, rotationDeg, itemId }, newId);
+    const next = applyCommand(state, { type: 'placeItem', levelId, catalogId, ...landed, itemId }, newId);
     commit(next === state ? next : { ...next, selection: { kind: 'item', id: itemId } });
   };
 
@@ -788,7 +831,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
       moving = {
         itemId: item.id,
         grab: { x: event.point.x - item.position.x, y: event.point.y - item.position.y },
-        position: item.position,
+        landing: { position: item.position, rotationDeg: item.rotationDeg },
       };
       commit({ ...state, selection: { kind: 'item', id: item.id } });
       return;
@@ -796,15 +839,17 @@ export function createEditor(options: EditorOptions = {}): Editor {
     if (!moving) return;
     const item = levelItem(moving.itemId);
     const center = { x: event.point.x - moving.grab.x, y: event.point.y - moving.grab.y };
-    const position = item ? snapItem(item.catalogId, item, item.rotationDeg, center) : null;
+    const landed = item ? landing(item.catalogId, item, item.rotationDeg, center) : null;
     if (event.type === 'pointerMove') {
-      if (position) moving = { ...moving, position };
+      if (landed) moving = { ...moving, landing: landed };
       return;
     }
     const { itemId } = moving;
     moving = null;
-    if (item && position && (position.x !== item.position.x || position.y !== item.position.y)) {
-      run({ type: 'moveItem', itemId, position });
+    if (!item || !landed) return;
+    const { position, rotationDeg } = landed;
+    if (position.x !== item.position.x || position.y !== item.position.y || rotationDeg !== item.rotationDeg) {
+      run({ type: 'moveItem', itemId, position, rotationDeg });
     }
   };
 
@@ -950,9 +995,22 @@ export function createEditor(options: EditorOptions = {}): Editor {
     notify();
   };
 
+  const typeItemWidth = (text: string) => {
+    const selection = state.selection;
+    if (selection?.kind !== 'item' || !catalogEntry(levelItem(selection.id)?.catalogId ?? '')?.widths) return;
+    sizeEdit = { field: 'itemWidth', text, error: null };
+    preview = null;
+    const feet = parseLength(text);
+    const next = feet === null ? null : applyCommand(state, { type: 'setItemSize', itemId: selection.id, width: feet }, newId);
+    if (feet === null) sizeEdit.error = NOT_A_SIZE;
+    else if (next && next !== state) preview = { project: next.project, movingWalls: [] };
+    notify();
+  };
+
   const typeSize = (field: SizeField, text: string) => {
     if (field === 'ceilingHeight') return typeCeilingHeight(text);
     if (field === 'stairWidth') return typeStairWidth(text);
+    if (field === 'itemWidth') return typeItemWidth(text);
     const selection = state.selection;
     if (!selection || SIZE_FIELD_KIND[field] !== selection.kind) return;
     sizeEdit = { field, text, error: null };
@@ -1042,7 +1100,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
       wallDrag = null;
       sizeEdit = null;
       preview = null;
-      placing = isOpening ? null : { catalogId, rotationDeg: 0, position: null };
+      placing = isOpening ? null : { catalogId, rotationDeg: 0, point: null, landing: null };
       placingOpening = isOpening ? { style: catalogId, spot: null } : null;
       state = { ...state, selection: null };
       notify();
@@ -1051,8 +1109,8 @@ export function createEditor(options: EditorOptions = {}): Editor {
       if (placing) {
         const turn = placing.catalogId === STAIRS_ID ? quarterTurns(byDeg) : byDeg;
         const rotationDeg = normalizeRotation(placing.rotationDeg + turn);
-        const position = placing.position && snapItem(placing.catalogId, null, rotationDeg, placing.position);
-        placing = { ...placing, rotationDeg, position };
+        const landed = placing.point && landing(placing.catalogId, null, rotationDeg, placing.point);
+        placing = { ...placing, rotationDeg, landing: landed };
         notify();
         return;
       }
@@ -1193,7 +1251,11 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
     }
     case 'moveItem':
       return withProject(
-        editItem(project, command.itemId, (item) => ({ ...item, position: { ...command.position } })),
+        editItem(project, command.itemId, (item) => ({
+          ...item,
+          position: { ...command.position },
+          ...(command.rotationDeg === undefined ? {} : { rotationDeg: normalizeRotation(command.rotationDeg) }),
+        })),
       );
     case 'rotateItem':
       return withProject(
@@ -1218,6 +1280,24 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
           isStairs(item) && item.size?.width !== width ? { ...item, size: { ...item.size, width } } : item,
         ),
       );
+    }
+    case 'setItemSize': {
+      const { itemId, width, height } = command;
+      return withProject(
+        editItem(project, itemId, (item) => {
+          const entry = catalogEntry(item.catalogId);
+          return entry ? resizeItem(item, entry, { width, height }) : item;
+        }),
+      );
+    }
+    case 'setRunCountertop': {
+      if (swatchSetOf(command.countertop)?.id !== 'countertop') return state;
+      return withProject(setRunOption(project, command.itemId, RUN_OPTIONS.countertop, command.countertop));
+    }
+    case 'setRunSeating': {
+      const inches = Math.round(command.inches);
+      if (!Number.isFinite(inches) || inches < 0) return state;
+      return withProject(setRunOption(project, command.itemId, RUN_OPTIONS.seating, String(inches)));
     }
     case 'deleteItem': {
       const level = activeLevels(project).find((l) => l.items.some((i) => i.id === command.itemId));
@@ -1468,9 +1548,15 @@ function selectionView(level: Level, selection: Selection, rise: number): Select
   if (selection.kind === 'item') {
     const item = level.items.find((i) => i.id === selection.id);
     const view = item && itemView(item, rise);
-    if (!view) return null;
+    const entry = item && catalogEntry(item.catalogId);
+    if (!view || !entry) return null;
     const size = `${formatLength(view.width)} × ${formatLength(view.depth)}`;
-    if (!view.stairs) return { kind: 'item', id: view.itemId, name: view.name, size };
+    const sizes = {
+      width: entry.widths ? formatLength(view.width) : null,
+      height: view.height,
+      heights: entry.heights ?? null,
+    };
+    if (!view.stairs) return { kind: 'item', id: view.itemId, name: view.name, size, ...sizes };
     const stairs: StairsView = {
       width: formatLength(view.width),
       direction: stairDirection(view.rotationDeg),
@@ -1478,7 +1564,7 @@ function selectionView(level: Level, selection: Selection, rise: number): Select
       run: formatLength(view.stairs.run),
       steps: view.stairs.risers,
     };
-    return { kind: 'item', id: view.itemId, name: view.name, size, stairs };
+    return { kind: 'item', id: view.itemId, name: view.name, size, ...sizes, stairs };
   }
   const label = roomLabels(level).find((r) => r.roomId === selection.id);
   if (!label) return null;
@@ -1635,4 +1721,15 @@ function editLevel(project: Project, levelId: Id, edit: (level: Level) => Level)
 function editOpeningLevel(project: Project, openingId: Id, edit: (level: Level) => Level): Project {
   const level = activeLevels(project).find((l) => l.openings.some((o) => o.id === openingId));
   return level ? editLevel(project, level.id, edit) : project;
+}
+
+/** Sets an option on every item in the run of `itemId`, on the active plan. Returns the same project if nothing changes. */
+function setRunOption(project: Project, itemId: Id, key: string, value: string): Project {
+  const level = activeLevels(project).find((l) => l.items.some((i) => i.id === itemId));
+  const run = level && runOf(level, itemId);
+  if (!level || !run || run.itemIds.every((id) => level.items.find((i) => i.id === id)?.options[key] === value)) return project;
+  const inRun = new Set(run.itemIds);
+  return editItems(project, level.id, (items) =>
+    items.map((i) => (inRun.has(i.id) ? { ...i, options: { ...i.options, [key]: value } } : i)),
+  );
 }

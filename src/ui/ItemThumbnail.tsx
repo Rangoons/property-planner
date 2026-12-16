@@ -5,21 +5,31 @@ import { modelParts, partColor } from '../scene/furnitureModels';
 const VIEW = 48;
 const MARGIN = 4;
 
-/** A catalog item seen from above, front at the bottom, drawn from the same parts as its 3D model. */
+/**
+ * A catalog item drawn from the same parts as its 3D model: seen from
+ * above with its front at the bottom, or for kitchen cabinets, from the
+ * front, where their doors show.
+ */
 export function ItemThumbnail({ entry }: { entry: CatalogEntry }) {
-  const { width, depth } = entry.defaultSize;
-  const scale = (VIEW - MARGIN * 2) / Math.max(width, depth);
+  const front = entry.category === 'kitchen';
+  const { width, depth, height } = entry.defaultSize;
+  // The picture's across (u) and up (v) sizes, in feet.
+  const [uSize, vSize] = front ? [width, height] : [width, depth];
+  const scale = (VIEW - MARGIN * 2) / Math.max(uSize, vSize);
   const options = defaultOptions(entry);
-  // Lower parts first, so tops are drawn over them.
-  const parts = [...modelParts(entry.id)].sort((a, b) => a.z[1] - b.z[1]);
+  // From above, lower parts first so tops are drawn over them; from the front, back parts first.
+  const parts = [...modelParts(entry.id, entry.defaultSize)].sort((a, b) =>
+    front ? b.y[0] - a.y[0] : a.z[1] - b.z[1],
+  );
   return (
     <svg viewBox={`0 0 ${VIEW} ${VIEW}`} aria-hidden="true">
       {parts.map((part, i) => {
-        const w = (part.x[1] - part.x[0]) * width * scale;
-        const h = (part.y[1] - part.y[0]) * depth * scale;
-        const cx = VIEW / 2 + ((part.x[0] + part.x[1]) / 2) * width * scale;
-        // The back (+y) at the top of the picture.
-        const cy = VIEW / 2 - ((part.y[0] + part.y[1]) / 2) * depth * scale;
+        const v = front ? part.z.map((z) => z - 0.5) : part.y;
+        const w = (part.x[1] - part.x[0]) * uSize * scale;
+        const h = (v[1]! - v[0]!) * vSize * scale;
+        const cx = VIEW / 2 + ((part.x[0] + part.x[1]) / 2) * uSize * scale;
+        // The back (+y), or the top, at the top of the picture.
+        const cy = VIEW / 2 - ((v[0]! + v[1]!) / 2) * vSize * scale;
         const fill = partColor(entry.id, options, part.material);
         const common = { fill, stroke: '#55606a', strokeWidth: 0.75 };
         return part.shape === 'cylinder' ? (

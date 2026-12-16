@@ -1,7 +1,7 @@
 // Swatch sets (SPEC.md §4.5): the named colors and materials the pickers
 // offer. Static catalog data, not user data: the project stores only swatch
-// ids. Paint, floors and siding live here; countertops and backsplash add
-// their own sets in the same shape.
+// ids. Paint, floors, siding and countertops live here; backsplash adds
+// its own set in the same shape.
 
 import type { SwatchId } from './model';
 
@@ -252,7 +252,40 @@ export const SIDING: SwatchSet = {
   ],
 };
 
-export const SWATCH_SETS: readonly SwatchSet[] = [PAINT, FLOORS, SIDING];
+const countertop = (slug: string, name: string, color: string, roughness: number): Swatch => ({
+  id: `countertop.${slug}`,
+  name,
+  color,
+  roughness,
+});
+
+export const COUNTERTOPS: SwatchSet = {
+  id: 'countertop',
+  name: 'Countertops',
+  groups: [
+    {
+      name: 'Stone',
+      swatches: [
+        countertop('white-quartz', 'White quartz', '#eeece7', 0.25),
+        countertop('marble', 'Marble', '#e6e4df', 0.2),
+        countertop('dark-granite', 'Dark granite', '#2e2d2c', 0.2),
+        countertop('soapstone', 'Soapstone', '#4b5250', 0.6),
+      ],
+    },
+    {
+      name: 'Wood and concrete',
+      swatches: [
+        countertop('butcher-block', 'Butcher block', '#b98552', 0.55),
+        countertop('concrete', 'Concrete', '#a3a19c', 0.7),
+      ],
+    },
+  ],
+};
+
+export const SWATCH_SETS: readonly SwatchSet[] = [PAINT, FLOORS, SIDING, COUNTERTOPS];
+
+/** Countertops whose run has no material chosen show this. */
+export const DEFAULT_COUNTERTOP: SwatchId = 'countertop.white-quartz';
 
 /** Outside wall faces that were never sided show this: white board and batten. */
 export const DEFAULT_SIDING: SwatchId = 'siding.board-batten-white';

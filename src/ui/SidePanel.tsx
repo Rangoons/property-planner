@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { OPENING_CATALOG } from '../core/catalog';
 import type { SelectionView, SizeField, StairsView } from '../core/editor';
 import type { StairDirection } from '../core/stairs';
+import { COUNTERTOPS } from '../core/swatches';
+import { formatLength } from '../core/units';
 import { cancelSize, commitSize, dispatch, rotate, selectTool, typeSize, useEditorQuery } from '../store';
 
 const deleteSelection = () => dispatch({ type: 'deleteSelection' });
@@ -61,6 +63,26 @@ export function SidePanel() {
         <>
           <h2>{selection.name}</h2>
           <p className="side-panel-size">{selection.size}</p>
+          {selection.width !== null && (
+            <SizeInput key={`${selection.id}-w`} field="itemWidth" label="Width" value={selection.width} />
+          )}
+          {selection.heights && (
+            <label className="side-panel-field">
+              <span>Height</span>
+              <select
+                className="side-panel-size-input"
+                value={selection.height}
+                onChange={(e) => dispatch({ type: 'setItemSize', itemId: selection.id, height: Number(e.target.value) })}
+              >
+                {selection.heights.map((h) => (
+                  <option key={h} value={h}>
+                    {formatLength(h)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <RunChoices itemId={selection.id} />
           <div className="side-panel-row">
             <button type="button" title="Rotate (R)" onClick={() => rotate(ROTATE_STEP)}>
               Rotate 90°
@@ -82,6 +104,54 @@ export function SidePanel() {
         Delete
       </button>
     </aside>
+  );
+}
+
+/** An island's seating overhang choices, in inches; 0 is none. */
+const SEATING_CHOICES = [0, 12, 15, 18];
+
+/** The countertop material, and an island's seating overhang, of the selected cabinet's run. */
+function RunChoices({ itemId }: { itemId: string }) {
+  const run = useEditorQuery((q) => q.cabinetRuns().find((r) => r.itemIds.includes(itemId)), [itemId]);
+  const hasCountertop = useEditorQuery((q) => q.countertops().some((t) => t.runId === run?.id), [run?.id]);
+  if (!run || !hasCountertop) return null;
+  return (
+    <>
+      <section className="side-panel-swatches" aria-label="Countertop">
+        <span>Countertop</span>
+        <div className="side-panel-swatch-grid">
+          {COUNTERTOPS.groups.flatMap((g) => g.swatches).map((swatch) => (
+            <button
+              key={swatch.id}
+              type="button"
+              className={`swatch${run.countertop === swatch.id ? ' active' : ''}`}
+              aria-pressed={run.countertop === swatch.id}
+              title={swatch.name}
+              onClick={() => dispatch({ type: 'setRunCountertop', itemId, countertop: swatch.id })}
+            >
+              <span className="swatch-chip" style={{ backgroundColor: swatch.color }} />
+              <span className="swatch-name">{swatch.name}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+      {run.island && (
+        <label className="side-panel-field">
+          <span>Seating</span>
+          <select
+            className="side-panel-size-input"
+            value={Math.round(run.seatingOverhang * 12)}
+            onChange={(e) => dispatch({ type: 'setRunSeating', itemId, inches: Number(e.target.value) })}
+          >
+            {SEATING_CHOICES.map((inches) => (
+              <option key={inches} value={inches}>
+                {inches === 0 ? 'No overhang' : `${inches}" overhang`}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </>
   );
 }
 

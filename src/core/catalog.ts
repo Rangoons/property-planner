@@ -1,9 +1,9 @@
 // The catalog (SPEC.md §6): everything that can be placed as an item.
-// Static typed data, not user data. Furniture comes first; stairs and
-// kitchen cabinets add their own categories and entries here.
+// Static typed data, not user data. Furniture, kitchen cabinets and stairs
+// so far; appliances add their own category and entries here.
 
 /** The Decorate and Build tab groupings that items are picked from. */
-export type CatalogCategory = 'furniture' | 'stairs';
+export type CatalogCategory = 'furniture' | 'kitchen' | 'stairs';
 
 /** One choice for an option, such as a fabric or wood finish. */
 export interface OptionChoice {
@@ -40,6 +40,27 @@ export interface CatalogEntry {
   /** Whether the item's footprint is pulled flush against a nearby wall. */
   snapsToWalls: boolean;
   options: readonly CatalogOption[];
+  /** Set for items that line up into runs, such as kitchen cabinets. */
+  run?: RunRole;
+  /** Feet above the floor the item sits at, e.g. upper cabinets. Default 0. */
+  elevation?: number;
+  /** The widths the item can take, in feet: `step` apart from `min` to `max`. Unset: fixed. */
+  widths?: { min: number; max: number; step: number };
+  /** The heights the item can take, in feet. Unset: fixed. */
+  heights?: readonly number[];
+  /** Whether pulling the item flush against a wall also turns its back to the wall. */
+  backToWall?: boolean;
+}
+
+/** How an item takes part in a run (SPEC.md §4.6). */
+export interface RunRole {
+  /**
+   * `floor` items stand on the floor (base and tall cabinets); `wall` items
+   * hang on the wall (upper cabinets). Runs form within one band.
+   */
+  band: 'floor' | 'wall';
+  /** Whether the countertop runs over the item. */
+  countertop: boolean;
 }
 
 const FABRICS: readonly OptionChoice[] = [
@@ -84,6 +105,36 @@ const furniture = (
   ...more,
 });
 
+const inches = (n: number) => n / 12;
+
+/** Cabinet widths snap to 3" steps from 9" to 48". */
+export const CABINET_WIDTHS = { min: inches(9), max: inches(48), step: inches(3) } as const;
+export const BASE_CABINET_HEIGHT = inches(34.5);
+export const COUNTERTOP_THICKNESS = inches(1.5);
+/** Uppers hang with their bottom 18" above the 36" counter. */
+export const UPPER_CABINET_ELEVATION = BASE_CABINET_HEIGHT + COUNTERTOP_THICKNESS + inches(18);
+export const UPPER_CABINET_HEIGHTS = [inches(30), inches(36), inches(42)] as const;
+export const TALL_CABINET_HEIGHTS = [inches(84), inches(90), inches(96)] as const;
+
+const cabinet = (
+  id: string,
+  name: string,
+  widthInches: number,
+  more: Partial<CatalogEntry> = {},
+): CatalogEntry => ({
+  id: `cabinet.${id}`,
+  name,
+  category: 'kitchen',
+  footprint: 'rectangle',
+  defaultSize: { width: inches(widthInches), depth: inches(24), height: BASE_CABINET_HEIGHT },
+  snapsToWalls: true,
+  backToWall: true,
+  options: [],
+  run: { band: 'floor', countertop: true },
+  widths: CABINET_WIDTHS,
+  ...more,
+});
+
 export const CATALOG: readonly CatalogEntry[] = [
   furniture('sofa', 'Sofa', [7, 3, 2.75], [fabric, wood]),
   furniture('armchair', 'Armchair', [3, 3, 2.75], [fabric, wood]),
@@ -98,6 +149,21 @@ export const CATALOG: readonly CatalogEntry[] = [
   furniture('dresser', 'Dresser', [5, 1.5, 2.75], [wood]),
   furniture('desk', 'Desk', [4.5, 2, 2.5], [wood]),
   furniture('rug', 'Rug', [8, 5, 0.05], [rug], { snapsToWalls: false }),
+  cabinet('base', 'Base cabinet', 24),
+  cabinet('drawer-base', 'Drawer base', 18),
+  cabinet('sink-base', 'Sink base', 36),
+  cabinet('corner-base', 'Corner base', 36),
+  cabinet('upper', 'Upper cabinet', 30, {
+    defaultSize: { width: inches(30), depth: inches(12), height: inches(36) },
+    elevation: UPPER_CABINET_ELEVATION,
+    heights: UPPER_CABINET_HEIGHTS,
+    run: { band: 'wall', countertop: false },
+  }),
+  cabinet('tall', 'Tall pantry', 24, {
+    defaultSize: { width: inches(24), depth: inches(24), height: inches(90) },
+    heights: TALL_CABINET_HEIGHTS,
+    run: { band: 'floor', countertop: false },
+  }),
   // A straight run. Its depth (the run) and height (the rise) come from the
   // level heights (see stairs.ts); these are for a 9' ceiling and 1' floor.
   {
