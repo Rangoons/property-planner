@@ -626,6 +626,7 @@ button.primary {
   margin: 0;
   font-size: 12px;
   color: #6b7780;
+}
 
 /* Plans */
 
@@ -700,4 +701,22 @@ button.primary {
   display: block;
   margin-top: 6px;
   color: #55616a;
+}
+
+/* Side panel: a cabinet run's countertop. */
+
+.side-panel-swatches {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.side-panel-swatch-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+}
+
+.side-panel-swatch-grid .swatch {
+  width: auto;
 }

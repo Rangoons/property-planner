@@ -52,7 +52,7 @@ function ItemModel({ item, selected = false, ghost = false }: { item: ItemView; 
   const yaw = sceneYaw((item.rotationDeg * Math.PI) / 180);
   return (
     <group position={toScene(item.position, item.elevation)} rotation={[0, yaw, 0]}>
-      {modelParts(item.catalogId).map((part, i) => {
+      {modelParts(item.catalogId, item).map((part, i) => {
         const width = (part.x[1] - part.x[0]) * item.width;
         const depth = (part.y[1] - part.y[0]) * item.depth;
         // Rugs and other thin parts still need a little thickness to draw.

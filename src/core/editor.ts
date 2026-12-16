@@ -18,7 +18,17 @@ import {
 import { formatArea, formatLength, parseLength, snapToGrid } from './units';
 import { cutawayWalls, roomFloors, roomLabels, roomSize, roomWallFaces, syncRooms, type RoomFloor, type RoomLabel } from './rooms';
 import { catalogEntry, defaultOptions } from './catalog';
-import { itemSize, itemView, itemViews, normalizeRotation, snapItemPosition, type ItemView } from './items';
+import {
+  itemSize,
+  itemView,
+  itemViews,
+  normalizeRotation,
+  resizeItem,
+  snapItem,
+  type ItemPlacement,
+  type ItemView,
+} from './items';
+import { cabinetRuns, countertops, runOf, RUN_OPTIONS, type CabinetRun, type Countertop } from './runs';
 import {
   areaSummary,
   canDeletePlan,
@@ -85,14 +95,18 @@ export type SelectionView =
    * (along y), e.g. `12' 6"`; null for a room of any other shape.
    */
   | { kind: 'room'; id: Id; name: string; area: string; size: { width: string; length: string } | null }
-  /** `size` is the item's width × depth, e.g. `7' × 3'`. */
-  | { kind: 'item'; id: Id; name: string; size: string };
+  /**
+   * `size` is the item's width × depth, e.g. `7' × 3'`. `width` is set for
+   * items whose width can be typed, such as cabinets. `heights` lists the
+   * heights the item can take, in feet, or is null when its height is fixed.
+   */
+  | { kind: 'item'; id: Id; name: string; size: string; width: string | null; height: number; heights: readonly number[] | null };
 
 /**
- * A size field in the side panel: a selected wall's length, or a selected
+ * A size field in the side panel: a selected wall's length, a selected item's width, or a selected
  * rectangular room's inside width (along x) or length (along y).
  */
-export type SizeField = 'wallLength' | 'roomWidth' | 'roomLength';
+export type SizeField = 'wallLength' | 'roomWidth' | 'roomLength' | 'itemWidth';
 
 /** A size being typed in the side panel. */
 export interface SizeEdit {
@@ -173,10 +187,17 @@ export type Command =
   | { type: 'setFloor'; roomId: Id; floor: SwatchId }
   /** A catalog item, at an exact position (the tool snaps before sending this). */
   | { type: 'placeItem'; levelId: Id; catalogId: string; position: Vec2; rotationDeg: number; itemId?: Id }
-  | { type: 'moveItem'; itemId: Id; position: Vec2 }
+  /** Moves an item, turning it to `rotationDeg` if given. */
+  | { type: 'moveItem'; itemId: Id; position: Vec2; rotationDeg?: number }
   /** Turns an item by `byDeg`, counterclockwise from above. */
   | { type: 'rotateItem'; itemId: Id; byDeg: number }
   | { type: 'deleteItem'; itemId: Id }
+  /** Changes an item's width (snapped to its steps) or height (one of its heights), where its catalog entry allows. */
+  | { type: 'setItemSize'; itemId: Id; width?: number; height?: number }
+  /** Gives the whole run of the item a countertop swatch. */
+  | { type: 'setRunCountertop'; itemId: Id; countertop: SwatchId }
+  /** Sets the seating overhang of the item's run, used when the run is an island; 0 for none. */
+  | { type: 'setRunSeating'; itemId: Id; inches: number }
   /** Runs the property setup again, to replace or realign the image. */
   | { type: 'openSetup' }
   | { type: 'cancelSetup' }
@@ -248,6 +269,10 @@ export interface Queries {
   items(levelId?: Id): ItemView[];
   /** The item being placed from the catalog, where it would land, or null. */
   itemPreview(): ItemView | null;
+  /** The cabinet runs on a level (the ground level by default). */
+  cabinetRuns(levelId?: Id): CabinetRun[];
+  /** The countertops over the base cabinets of a level (the ground level by default). */
+  countertops(levelId?: Id): Countertop[];
   /** Whether an item is being dragged, so the pointer belongs to it rather than the camera. */
   isDraggingItem(): boolean;
   /** Whether a wall is being dragged, so the shell leaves the camera alone. */
@@ -332,10 +357,13 @@ export function createEditor(options: EditorOptions = {}): Editor {
   let picked: Partial<Record<ActiveTool, SwatchId>> = {};
   let justThisWall = false;
   let drag: { from: Vec2; to: Vec2 } | null = null;
-  /** The catalog item being placed, and where it would land (null until the pointer is over the plan). */
-  let placing: { catalogId: string; rotationDeg: number; position: Vec2 | null } | null = null;
+  /**
+   * The catalog item being placed: the turn the user gave it, where the
+   * pointer is, and where it would land (null until the pointer is over the plan).
+   */
+  let placing: { catalogId: string; rotationDeg: number; point: Vec2 | null; landing: ItemPlacement | null } | null = null;
   /** The item being dragged: where it was grabbed from its center, and where it would land. */
-  let moving: { itemId: Id; grab: Vec2; position: Vec2 } | null = null;
+  let moving: { itemId: Id; grab: Vec2; landing: ItemPlacement } | null = null;
   /** Whether the press that dropped an item began on the plan, so its click is still to come and must not select. */
   let dropClickPending = false;
   /** A press on the selected wall, with the Select tool. */
@@ -439,18 +467,15 @@ export function createEditor(options: EditorOptions = {}): Editor {
     areaSummary: (comparePlanId) =>
       areaSummary(activePlan(), state.project.plans.find((p) => p.id === comparePlanId)),
     cutawayWalls: (facing, levelId) => cutawayWalls(levelById(levelId), facing),
-    items: (levelId) => {
-      const views = itemViews(levelById(levelId));
-      if (!moving) return views;
-      const { itemId, position } = moving;
-      return views.map((v) => (v.itemId === itemId ? { ...v, position } : v));
-    },
+    items: (levelId) => itemViews(withMoving(levelById(levelId))),
     itemPreview: () => {
-      if (!placing?.position) return null;
-      const { catalogId, rotationDeg, position } = placing;
+      if (!placing?.landing) return null;
+      const { catalogId, landing } = placing;
       const entry = catalogEntry(catalogId);
-      return itemView({ id: '', catalogId, position, rotationDeg, options: entry ? defaultOptions(entry) : {} });
+      return itemView({ id: '', catalogId, ...landing, options: entry ? defaultOptions(entry) : {} });
     },
+    cabinetRuns: (levelId) => cabinetRuns(withMoving(levelById(levelId))),
+    countertops: (levelId) => countertops(withMoving(levelById(levelId))),
     isDraggingItem: () => moving !== null,
     isDraggingWall: () => wallDrag !== null,
     sizeEdit: () => sizeEdit,
@@ -459,30 +484,37 @@ export function createEditor(options: EditorOptions = {}): Editor {
     canRedo: () => future.length > 0,
   };
 
-  /** Where an item would land with its center at `point`, or null if the item or its catalog entry is gone. */
-  const snapItem = (catalogId: string, item: Item | null, rotationDeg: number, point: Vec2): Vec2 | null => {
+  /** The level with the item being dragged where it would land. */
+  const withMoving = (level: Level): Level => {
+    if (!moving || !level.items.some((i) => i.id === moving?.itemId)) return level;
+    const { itemId, landing } = moving;
+    return { ...level, items: level.items.map((i) => (i.id === itemId ? { ...i, ...landing } : i)) };
+  };
+
+  /** Where an item would land with its center at `point`, or null if its catalog entry is gone. */
+  const landing = (catalogId: string, item: Item | null, rotationDeg: number, point: Vec2): ItemPlacement | null => {
     const entry = catalogEntry(catalogId);
     if (!entry) return null;
-    return snapItemPosition(query.groundLevel(), entry, itemSize(entry, item ?? undefined), rotationDeg, point);
+    return snapItem(query.groundLevel(), entry, itemSize(entry, item ?? undefined), rotationDeg, point, item?.id);
   };
 
   const groundItem = (itemId: Id): Item | undefined => query.groundLevel().items.find((i) => i.id === itemId);
 
   const placeEvent = (event: Exclude<ToolEvent, { type: 'click' }>) => {
     if (!placing) return;
-    const position = snapItem(placing.catalogId, null, placing.rotationDeg, event.point);
+    const landed = landing(placing.catalogId, null, placing.rotationDeg, event.point);
     if (event.type !== 'pointerUp') {
       if (event.type === 'pointerDown') dropClickPending = true;
-      placing = { ...placing, position };
+      placing = { ...placing, point: event.point, landing: landed };
       return;
     }
-    const { catalogId, rotationDeg } = placing;
+    const { catalogId } = placing;
     placing = null;
     activeTool = 'select';
-    if (!position) return;
+    if (!landed) return;
     const itemId = newId();
     const levelId = query.groundLevel().id;
-    const next = applyCommand(state, { type: 'placeItem', levelId, catalogId, position, rotationDeg, itemId }, newId);
+    const next = applyCommand(state, { type: 'placeItem', levelId, catalogId, ...landed, itemId }, newId);
     commit(next === state ? next : { ...next, selection: { kind: 'item', id: itemId } });
   };
 
@@ -495,7 +527,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
       moving = {
         itemId: item.id,
         grab: { x: event.point.x - item.position.x, y: event.point.y - item.position.y },
-        position: item.position,
+        landing: { position: item.position, rotationDeg: item.rotationDeg },
       };
       commit({ ...state, selection: { kind: 'item', id: item.id } });
       return;
@@ -503,15 +535,17 @@ export function createEditor(options: EditorOptions = {}): Editor {
     if (!moving) return;
     const item = groundItem(moving.itemId);
     const center = { x: event.point.x - moving.grab.x, y: event.point.y - moving.grab.y };
-    const position = item ? snapItem(item.catalogId, item, item.rotationDeg, center) : null;
+    const landed = item ? landing(item.catalogId, item, item.rotationDeg, center) : null;
     if (event.type === 'pointerMove') {
-      if (position) moving = { ...moving, position };
+      if (landed) moving = { ...moving, landing: landed };
       return;
     }
     const { itemId } = moving;
     moving = null;
-    if (item && position && (position.x !== item.position.x || position.y !== item.position.y)) {
-      run({ type: 'moveItem', itemId, position });
+    if (!item || !landed) return;
+    const { position, rotationDeg } = landed;
+    if (position.x !== item.position.x || position.y !== item.position.y || rotationDeg !== item.rotationDeg) {
+      run({ type: 'moveItem', itemId, position, rotationDeg });
     }
   };
 
@@ -618,12 +652,18 @@ export function createEditor(options: EditorOptions = {}): Editor {
 
   const typeSize = (field: SizeField, text: string) => {
     const selection = state.selection;
-    if (!selection || (field === 'wallLength') !== (selection.kind === 'wall')) return;
+    if (!selection) return;
+    const kind = field === 'wallLength' ? 'wall' : field === 'itemWidth' ? 'item' : 'room';
+    if (selection.kind !== kind) return;
+    if (selection.kind === 'item' && !catalogEntry(groundItem(selection.id)?.catalogId ?? '')?.widths) return;
     sizeEdit = { field, text, error: null };
     preview = null;
     const feet = parseLength(text);
     if (feet === null) {
       sizeEdit.error = NOT_A_SIZE;
+    } else if (selection.kind === 'item') {
+      const next = applyCommand(state, { type: 'setItemSize', itemId: selection.id, width: feet }, newId).project;
+      if (next !== state.project) preview = { project: next, movingWalls: [] };
     } else {
       const level = query.groundLevel();
       const change = resize(level, selection.id, field, feet, newId);
@@ -698,15 +738,15 @@ export function createEditor(options: EditorOptions = {}): Editor {
       wallDrag = null;
       sizeEdit = null;
       preview = null;
-      placing = { catalogId, rotationDeg: 0, position: null };
+      placing = { catalogId, rotationDeg: 0, point: null, landing: null };
       state = { ...state, selection: null };
       notify();
     },
     rotate(byDeg) {
       if (placing) {
         const rotationDeg = normalizeRotation(placing.rotationDeg + byDeg);
-        const position = placing.position && snapItem(placing.catalogId, null, rotationDeg, placing.position);
-        placing = { ...placing, rotationDeg, position };
+        const landed = placing.point && landing(placing.catalogId, null, rotationDeg, placing.point);
+        placing = { ...placing, rotationDeg, landing: landed };
         notify();
         return;
       }
@@ -845,7 +885,11 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
     }
     case 'moveItem':
       return withProject(
-        editItem(project, command.itemId, (item) => ({ ...item, position: { ...command.position } })),
+        editItem(project, command.itemId, (item) => ({
+          ...item,
+          position: { ...command.position },
+          ...(command.rotationDeg === undefined ? {} : { rotationDeg: normalizeRotation(command.rotationDeg) }),
+        })),
       );
     case 'rotateItem':
       return withProject(
@@ -854,6 +898,24 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
           rotationDeg: normalizeRotation(item.rotationDeg + command.byDeg),
         })),
       );
+    case 'setItemSize': {
+      const { itemId, width, height } = command;
+      return withProject(
+        editItem(project, itemId, (item) => {
+          const entry = catalogEntry(item.catalogId);
+          return entry ? resizeItem(item, entry, { width, height }) : item;
+        }),
+      );
+    }
+    case 'setRunCountertop': {
+      if (swatchSetOf(command.countertop)?.id !== 'countertop') return state;
+      return withProject(setRunOption(project, command.itemId, RUN_OPTIONS.countertop, command.countertop));
+    }
+    case 'setRunSeating': {
+      const inches = Math.round(command.inches);
+      if (!Number.isFinite(inches) || inches < 0) return state;
+      return withProject(setRunOption(project, command.itemId, RUN_OPTIONS.seating, String(inches)));
+    }
     case 'deleteItem': {
       const level = activeLevels(project).find((l) => l.items.some((i) => i.id === command.itemId));
       if (!level) return state;
@@ -993,8 +1055,17 @@ function selectionView(level: Level, selection: Selection): SelectionView | null
   if (selection.kind === 'item') {
     const item = level.items.find((i) => i.id === selection.id);
     const view = item && itemView(item);
-    if (!view) return null;
-    return { kind: 'item', id: view.itemId, name: view.name, size: `${formatLength(view.width)} × ${formatLength(view.depth)}` };
+    const entry = item && catalogEntry(item.catalogId);
+    if (!view || !entry) return null;
+    return {
+      kind: 'item',
+      id: view.itemId,
+      name: view.name,
+      size: `${formatLength(view.width)} × ${formatLength(view.depth)}`,
+      width: entry.widths ? formatLength(view.width) : null,
+      height: view.height,
+      heights: entry.heights ?? null,
+    };
   }
   const label = roomLabels(level).find((r) => r.roomId === selection.id);
   if (!label) return null;
@@ -1105,4 +1176,15 @@ function editItem(project: Project, itemId: Id, edit: (item: Item) => Item): Pro
   const level = activeLevels(project).find((l) => l.items.some((i) => i.id === itemId));
   if (!level) return project;
   return editItems(project, level.id, (items) => items.map((i) => (i.id === itemId ? edit(i) : i)));
+}
+
+/** Sets an option on every item in the run of `itemId`, on the active plan. Returns the same project if nothing changes. */
+function setRunOption(project: Project, itemId: Id, key: string, value: string): Project {
+  const level = activeLevels(project).find((l) => l.items.some((i) => i.id === itemId));
+  const run = level && runOf(level, itemId);
+  if (!level || !run || run.itemIds.every((id) => level.items.find((i) => i.id === id)?.options[key] === value)) return project;
+  const inRun = new Set(run.itemIds);
+  return editItems(project, level.id, (items) =>
+    items.map((i) => (inRun.has(i.id) ? { ...i, options: { ...i.options, [key]: value } } : i)),
+  );
 }

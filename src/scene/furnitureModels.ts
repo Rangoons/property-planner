@@ -1,10 +1,10 @@
 // How each catalog item is drawn: simple shapes in one consistent style
 // (SPEC.md §5). Shared by the 3D items and the catalog thumbnails.
 
-import { catalogEntry } from '../core/catalog';
+import { catalogEntry, type ItemSize } from '../core/catalog';
 
 /** Which color a part takes: from one of the item's options, or a fixed one. */
-export type PartMaterial = 'fabric' | 'wood' | 'color' | 'bedding' | 'metal';
+export type PartMaterial = 'fabric' | 'wood' | 'color' | 'bedding' | 'metal' | 'carcass' | 'door' | 'toeKick';
 
 /**
  * One shape, as fractions of the item's size. x runs across the width
@@ -100,15 +100,134 @@ const MODELS: Record<string, Part[]> = {
 /** A plain box the item's size, for anything without a model. */
 const FALLBACK: Part[] = [box([-0.5, 0.5], [-0.5, 0.5], [0, 1], 'wood')];
 
-export function modelParts(catalogId: string): Part[] {
+/** The parts of an item's model; cabinets are laid out for their size. */
+export function modelParts(catalogId: string, size?: ItemSize): Part[] {
+  const kind = catalogId.startsWith('cabinet.') ? catalogId.slice('cabinet.'.length) : null;
+  if (kind && size) return cabinetParts(kind, size);
   return MODELS[catalogId] ?? FALLBACK;
 }
 
-const FIXED_COLORS: Record<'bedding' | 'metal', string> = { bedding: '#f4f2ee', metal: '#3a3a3a' };
+// Cabinets (SPEC.md §4.6): generated for any size. Until door styles land,
+// every cabinet gets plain painted slab doors and drawer fronts with bar pulls.
+
+const INCH = 1 / 12;
+const TOE_KICK_HEIGHT = 4 * INCH;
+const TOE_KICK_DEPTH = 3 * INCH;
+const DOOR_THICKNESS = 0.75 * INCH;
+/** The reveal between doors and drawer fronts, where the cabinet box shows. */
+const REVEAL = 0.125 * INCH;
+/** Widest a single door gets before the opening takes a pair. */
+const MAX_SINGLE_DOOR = 24 * INCH;
+const DRAWER_HEIGHT = 6 * INCH;
+
+/** One door or drawer front, in feet from the cabinet's left end and from its bottom. */
+interface Front {
+  x: [number, number];
+  z: [number, number];
+  /** Where the pull goes. */
+  pull: 'drawer' | 'left' | 'right' | 'none';
+}
+
+/** Doors filling an opening: one, or a pair when it is wide. Hinged on the outside, pulls toward the middle. */
+function doors(x0: number, x1: number, z: [number, number]): Front[] {
+  if (x1 - x0 <= MAX_SINGLE_DOOR) return [{ x: [x0, x1], z, pull: 'right' }];
+  const mid = (x0 + x1) / 2;
+  return [
+    { x: [x0, mid], z, pull: 'right' },
+    { x: [mid, x1], z, pull: 'left' },
+  ];
+}
+
+function cabinetFronts(kind: string, size: ItemSize): { fronts: Front[]; toeKick: boolean; pullHigh: boolean } {
+  const { width, height } = size;
+  const floor = kind !== 'upper';
+  const bottom = floor ? TOE_KICK_HEIGHT : 0;
+  const drawer: [number, number] = [height - DRAWER_HEIGHT, height];
+  switch (kind) {
+    case 'drawer-base': {
+      // A shallow top drawer over two deep ones.
+      const lower = (height - DRAWER_HEIGHT - bottom) / 2;
+      return {
+        fronts: [
+          { x: [0, width], z: drawer, pull: 'drawer' },
+          { x: [0, width], z: [bottom + lower, bottom + 2 * lower], pull: 'drawer' },
+          { x: [0, width], z: [bottom, bottom + lower], pull: 'drawer' },
+        ],
+        toeKick: true,
+        pullHigh: false,
+      };
+    }
+    case 'sink-base':
+      // A false drawer front over the doors: nothing behind it but the sink.
+      return {
+        fronts: [{ x: [0, width], z: drawer, pull: 'none' }, ...doors(0, width, [bottom, height - DRAWER_HEIGHT])],
+        toeKick: true,
+        pullHigh: true,
+      };
+    case 'tall': {
+      const split = bottom + (height - bottom) * 0.6;
+      return {
+        fronts: [...doors(0, width, [split, height]), ...doors(0, width, [bottom, split])],
+        toeKick: true,
+        pullHigh: false,
+      };
+    }
+    case 'upper':
+      return { fronts: doors(0, width, [0, height]), toeKick: false, pullHigh: false };
+    default:
+      // Base and corner base: a drawer over doors.
+      return {
+        fronts: [{ x: [0, width], z: drawer, pull: 'drawer' }, ...doors(0, width, [bottom, height - DRAWER_HEIGHT])],
+        toeKick: true,
+        pullHigh: true,
+      };
+  }
+}
+
+function cabinetParts(kind: string, size: ItemSize): Part[] {
+  const { width, depth, height } = size;
+  const { fronts, toeKick, pullHigh } = cabinetFronts(kind, size);
+  // Feet to fractions of the item's size, with x from the left end and y from the front.
+  const fx = (feet: number) => feet / width - 0.5;
+  const fy = (feet: number) => feet / depth - 0.5;
+  const fz = (feet: number) => feet / height;
+  const bottom = toeKick ? TOE_KICK_HEIGHT : 0;
+  const parts: Part[] = [box([-0.5, 0.5], [fy(DOOR_THICKNESS), 0.5], [fz(bottom), 1], 'carcass')];
+  if (toeKick) parts.push(box([-0.5, 0.5], [fy(DOOR_THICKNESS + TOE_KICK_DEPTH), 0.5], [0, fz(bottom)], 'toeKick'));
+  const pullLength = 4 * INCH;
+  const pullSize = 0.5 * INCH;
+  for (const front of fronts) {
+    const [x0, x1] = [front.x[0] + REVEAL, front.x[1] - REVEAL];
+    const [z0, z1] = [Math.max(front.z[0], bottom) + REVEAL, front.z[1] - REVEAL];
+    parts.push(box([fx(x0), fx(x1)], [fy(0), fy(DOOR_THICKNESS)], [fz(z0), fz(z1)], 'door'));
+    if (front.pull === 'none') continue;
+    const pullY: [number, number] = [fy(-pullSize), fy(0)];
+    if (front.pull === 'drawer') {
+      const mid = (x0 + x1) / 2;
+      const z = (z0 + z1) / 2;
+      parts.push(box([fx(mid - pullLength / 2), fx(mid + pullLength / 2)], pullY, [fz(z - pullSize / 2), fz(z + pullSize / 2)], 'metal'));
+    } else {
+      // Upright bar near the opening edge: low on uppers, high on base doors.
+      const x = front.pull === 'right' ? x1 - 1.5 * INCH : x0 + 1.5 * INCH;
+      const z = kind === 'upper' ? z0 + 2 * INCH : pullHigh ? z1 - 2 * INCH - pullLength : (z0 + z1) / 2 - pullLength / 2;
+      parts.push(box([fx(x - pullSize / 2), fx(x + pullSize / 2)], pullY, [fz(z), fz(z + pullLength)], 'metal'));
+    }
+  }
+  return parts;
+}
+
+const FIXED_COLORS: Record<'bedding' | 'metal' | 'carcass' | 'door' | 'toeKick', string> = {
+  bedding: '#f4f2ee',
+  metal: '#3a3a3a',
+  // Plain white painted cabinets until cabinet colors land; the box a touch darker so reveals show.
+  carcass: '#d9d5cc',
+  door: '#f2efe8',
+  toeKick: '#4a4642',
+};
 
 /** The color of a part, from the item's chosen options (or the catalog defaults). */
 export function partColor(catalogId: string, options: Record<string, string>, material: PartMaterial): string {
-  if (material === 'bedding' || material === 'metal') return FIXED_COLORS[material];
+  if (material in FIXED_COLORS) return FIXED_COLORS[material as keyof typeof FIXED_COLORS];
   const option = catalogEntry(catalogId)?.options.find((o) => o.id === material);
   const choiceId = options[material] ?? option?.default;
   return option?.choices.find((c) => c.id === choiceId)?.color ?? '#b8a48a';

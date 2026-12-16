@@ -2,6 +2,7 @@ import { Grid } from '@react-three/drei';
 import { Canvas } from '@react-three/fiber';
 import { NeutralToneMapping, PCFShadowMap, SRGBColorSpace } from 'three';
 import { CameraRig } from './CameraRig';
+import { Countertops } from './Countertops';
 import { Ground } from './Ground';
 import { Lighting } from './Lighting';
 import { RoomFloors } from './RoomFloors';
@@ -39,6 +40,7 @@ export function Scene() {
       <RoomFloors />
       <Walls />
       <Items />
+      <Countertops />
       <ItemPreview />
       <RoomLabels />
       <RoomToolPreview />

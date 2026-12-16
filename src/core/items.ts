@@ -1,7 +1,8 @@
-// Items: anything placed from the catalog (furniture now; stairs and
-// cabinets later). Placement snapping and what the shell draws.
+// Items: anything placed from the catalog (furniture and cabinets now;
+// stairs and appliances later). Placement snapping and what the shell draws.
 
 import { catalogEntry, type CatalogEntry, type ItemSize } from './catalog';
+import { boxIn, fromFrame, overlap, quarterTurns, TOUCH_EPSILON, type Footprint, type Frame } from './footprints';
 import type { Id, Item, Level, Vec2 } from './model';
 import { snapToGrid } from './units';
 
@@ -48,11 +49,40 @@ export function itemView(item: Item): ItemView | null {
     name: entry.name,
     position: item.position,
     rotationDeg: item.rotationDeg,
-    elevation: item.elevation ?? 0,
+    elevation: item.elevation ?? entry.elevation ?? 0,
     ...size,
     footprint: entry.footprint,
     options: item.options,
   };
+}
+
+/** A width the entry can take: snapped to its steps and kept in its range, or null if its width is fixed. */
+export function snapItemWidth(entry: CatalogEntry, feet: number): number | null {
+  const widths = entry.widths;
+  if (!widths) return null;
+  const snapped = Math.round(feet / widths.step) * widths.step;
+  return tidy(Math.min(widths.max, Math.max(widths.min, snapped)));
+}
+
+/**
+ * Changes an item's width and height, as far as its catalog entry allows:
+ * the width snaps to the entry's steps and the height must be one of its
+ * heights. The left end, seen from the front, stays put; so does the
+ * bottom. Returns the same item when nothing changes.
+ */
+export function resizeItem(item: Item, entry: CatalogEntry, change: { width?: number; height?: number }): Item {
+  const size = itemSize(entry, item);
+  const width = change.width === undefined ? size.width : (snapItemWidth(entry, change.width) ?? size.width);
+  const height =
+    change.height !== undefined && entry.heights?.some((h) => Math.abs(h - change.height!) < EPSILON)
+      ? change.height
+      : size.height;
+  if (width === size.width && height === size.height) return item;
+  // The left end is the item's -x side; moving the center half the growth along +x keeps it.
+  const r = (item.rotationDeg * Math.PI) / 180;
+  const grow = (width - size.width) / 2;
+  const position = { x: tidy(item.position.x + Math.cos(r) * grow), y: tidy(item.position.y + Math.sin(r) * grow) };
+  return { ...item, position, size: { ...item.size, width, height } };
 }
 
 /** Rounds away floating-point noise from turning by sines and cosines. */
@@ -103,32 +133,125 @@ function wallPull(level: Level, wallIndex: number, size: ItemSize, rotationDeg: 
   return { normal, shift: flush - s, gap };
 }
 
+/** Where an item lands and which way it faces. */
+export interface ItemPlacement {
+  position: Vec2;
+  rotationDeg: number;
+}
+
+/** The turn that puts an item's back (its +y side) toward `back`, a unit vector. */
+const facingAway = (back: Vec2) => normalizeRotation(tidy((Math.atan2(-back.x, back.y) * 180) / Math.PI));
+
 /**
  * Where an item dropped at `point` ends up: on the grid, then pulled flush
- * against the nearest wall it is beside (and a second, crossing wall, so
- * it fits into a corner), if the catalog entry snaps to walls.
+ * against the nearest wall it is beside, if the catalog entry snaps to
+ * walls. An entry that sits back to the wall is turned to face away from
+ * it. An item in a run (a cabinet) is then pulled flush against the side
+ * of a neighbor in its run; any other item, or a cabinet with no neighbor
+ * near, is pulled against a second, crossing wall, so it fits into a corner.
+ * `ignoreItemId` is the item being moved, which can't be its own neighbor.
  */
-export function snapItemPosition(
+export function snapItem(
   level: Level,
   entry: CatalogEntry,
   size: ItemSize,
   rotationDeg: number,
   point: Vec2,
-): Vec2 {
+  ignoreItemId?: Id,
+): ItemPlacement {
   let position = snapToGrid(point);
-  if (!entry.snapsToWalls) return position;
-  let first: Vec2 | null = null;
-  for (let round = 0; round < 2; round++) {
+  if (!entry.snapsToWalls) return { position, rotationDeg };
+  const pullToWall = (first: Vec2 | null) => {
     const pull = level.walls
-      .map((_, i) => wallPull(level, i, size, rotationDeg, position))
-      .filter((w): w is WallPull => w !== null)
+      .map((_, i) => {
+        // Turned to face away from this wall, if the entry sits back to it.
+        const turn = entry.backToWall && !first ? wallFacing(level, i, position) : rotationDeg;
+        const w = turn === null ? null : wallPull(level, i, size, turn, position);
+        return w && { ...w, turn: turn! };
+      })
+      .filter((w): w is WallPull & { turn: number } => w !== null)
       .filter((w) => !first || Math.abs(first.x * w.normal.y - first.y * w.normal.x) > EPSILON)
       .sort((x, y) => Math.abs(x.gap) - Math.abs(y.gap))[0];
-    if (!pull) break;
+    if (!pull) return null;
+    rotationDeg = pull.turn;
     position = { x: tidy(position.x + pull.normal.x * pull.shift), y: tidy(position.y + pull.normal.y * pull.shift) };
-    first = pull.normal;
+    return pull.normal;
+  };
+  const back = pullToWall(null);
+  if (entry.run) {
+    const neighbors = itemViews(level).filter((v) => v.itemId !== ignoreItemId);
+    const elevation = entry.elevation ?? 0;
+    const beside = pullToNeighbor(neighbors, { center: position, rotationDeg, ...size }, elevation, !back);
+    if (beside) return { position: beside, rotationDeg };
   }
-  return position;
+  if (back) pullToWall(back);
+  return { position, rotationDeg };
+}
+
+/** How close a cabinet's side must come to a neighbor's to be pulled flush, in feet. */
+export const NEIGHBOR_SNAP_DISTANCE = 1;
+
+/**
+ * Where an item in a run lands when pulled flush against the side of the
+ * nearest neighbor that is also in a run and at the same height: one within
+ * the snap distance, or one it overlaps. When `alignFronts` is set (the
+ * item isn't against a wall), its front also lines up with that neighbor's
+ * if they face the same way. Null when no neighbor is near.
+ */
+function pullToNeighbor(
+  neighbors: readonly ItemView[],
+  me: Footprint & { height: number },
+  elevation: number,
+  alignFronts: boolean,
+): Vec2 | null {
+  const frame: Frame = { origin: me.center, rotationDeg: me.rotationDeg };
+  const [x0, x1, y0] = [-me.width / 2, me.width / 2, -me.depth / 2];
+  let best: { shift: number; front: number | null } | null = null;
+  for (const n of neighbors) {
+    if (!catalogEntry(n.catalogId)?.run) continue;
+    if (overlap(elevation, elevation + me.height, n.elevation, n.elevation + n.height) <= TOUCH_EPSILON) continue;
+    const box = boxIn(frame, footprintOf(n));
+    if (!box || overlap(y0, -y0, box.y0, box.y1) <= TOUCH_EPSILON) continue;
+    const overlapping = overlap(x0, x1, box.x0, box.x1) > TOUCH_EPSILON;
+    const sameWay = quarterTurns(frame, n.rotationDeg) === 0;
+    for (const shift of [box.x1 - x0, box.x0 - x1]) {
+      if (!overlapping && Math.abs(shift) > NEIGHBOR_SNAP_DISTANCE) continue;
+      if (best && Math.abs(best.shift) <= Math.abs(shift)) continue;
+      best = { shift, front: sameWay ? box.y0 - y0 : null };
+    }
+  }
+  if (!best) return null;
+  const front = alignFronts && best.front !== null ? best.front : 0;
+  const landed = fromFrame(frame, { x: best.shift, y: front });
+  return { x: tidy(landed.x), y: tidy(landed.y) };
+}
+
+/** The floor rectangle an item covers. */
+export function footprintOf(view: Pick<ItemView, 'position' | 'rotationDeg' | 'width' | 'depth'>): Footprint {
+  return { center: view.position, rotationDeg: view.rotationDeg, width: view.width, depth: view.depth };
+}
+
+/** Whether an item stands flush against a face of any wall on the level. */
+export function againstWall(level: Level, view: ItemView): boolean {
+  return level.walls.some((_, i) => {
+    const pull = wallPull(level, i, view, view.rotationDeg, view.position);
+    return pull !== null && Math.abs(pull.gap) <= TOUCH_EPSILON;
+  });
+}
+
+/** The turn that puts an item centered at `center` back to a wall, or null if the center is on the wall's line. */
+function wallFacing(level: Level, wallIndex: number, center: Vec2): number | null {
+  const wall = level.walls[wallIndex]!;
+  const a = level.corners.find((c) => c.id === wall.start)?.position;
+  const b = level.corners.find((c) => c.id === wall.end)?.position;
+  if (!a || !b) return null;
+  const length = Math.hypot(b.x - a.x, b.y - a.y);
+  if (length < EPSILON) return null;
+  const normal = { x: -(b.y - a.y) / length, y: (b.x - a.x) / length };
+  const s = dot({ x: center.x - a.x, y: center.y - a.y }, normal);
+  if (Math.abs(s) < EPSILON) return null;
+  // The back points from the item toward the wall.
+  return facingAway({ x: -Math.sign(s) * normal.x, y: -Math.sign(s) * normal.y });
 }
 
 /** The level's items as the shell draws them; items with an unknown catalog id are left out. */

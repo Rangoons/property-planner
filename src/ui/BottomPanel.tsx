@@ -1,25 +1,26 @@
 import { useState, type ReactNode } from 'react';
-import { catalogCategory } from '../core/catalog';
+import { catalogCategory, type CatalogCategory } from '../core/catalog';
 import type { ToolName } from '../core/editor';
 import { FLOORS, PAINT, type SwatchSet } from '../core/swatches';
 import { pickItem, selectTool, useEditorQuery } from '../store';
 import { ItemThumbnail } from './ItemThumbnail';
 import { SwatchPicker } from './SwatchPicker';
 
-const FURNITURE = catalogCategory('furniture');
-
 type Mode = 'build' | 'decorate';
 
-type DecorateCategory = 'paint' | 'floor' | 'furniture';
+type DecorateCategory = 'paint' | 'floor' | CatalogCategory;
 
-/** The Decorate catalog's categories. Siding and kitchen come later. */
+/** The Decorate catalog's categories. Siding comes later. */
 const DECORATE_CATEGORIES: readonly { id: DecorateCategory; name: string }[] = [
   { id: 'paint', name: PAINT.name },
   { id: 'floor', name: FLOORS.name },
+  { id: 'kitchen', name: 'Kitchen' },
   { id: 'furniture', name: 'Furniture' },
 ];
 
-const SWATCH_SETS: Record<Exclude<DecorateCategory, 'furniture'>, SwatchSet> = { paint: PAINT, floor: FLOORS };
+const SWATCH_SETS: Record<'paint' | 'floor', SwatchSet> = { paint: PAINT, floor: FLOORS };
+
+const isSwatchCategory = (category: DecorateCategory): category is 'paint' | 'floor' => category in SWATCH_SETS;
 
 const BUILD_TOOLS: { tool: ToolName; label: string; icon: ReactNode }[] = [
   {
@@ -101,15 +102,21 @@ export function BottomPanel() {
                 </button>
               ))}
             </nav>
-            {category === 'furniture' ? (
+            {isSwatchCategory(category) ? (
+              <SwatchPicker set={SWATCH_SETS[category]} />
+            ) : (
               <div className="catalog-items">
-                {FURNITURE.map((entry) => (
+                {catalogCategory(category).map((entry) => (
                   <button
                     key={entry.id}
                     type="button"
                     className={`catalog-item${placing === entry.id ? ' active' : ''}`}
                     aria-pressed={placing === entry.id}
-                    title={`Drag a ${entry.name.toLowerCase()} into a room`}
+                    title={
+                      category === 'kitchen'
+                        ? `Drag a ${entry.name.toLowerCase()} against a wall or beside another cabinet`
+                        : `Drag a ${entry.name.toLowerCase()} into a room`
+                    }
                     // Pressing picks the item up: drag it into the view and let go, or click and then click the floor.
                     onPointerDown={(e) => {
                       if (e.button !== 0) return;
@@ -122,8 +129,6 @@ export function BottomPanel() {
                   </button>
                 ))}
               </div>
-            ) : (
-              <SwatchPicker set={SWATCH_SETS[category]} />
             )}
           </>
         )}

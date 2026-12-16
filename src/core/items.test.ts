@@ -33,7 +33,15 @@ describe('placing an item', () => {
     const query = playSession(placeItem('furniture.desk', p(2, 2)));
 
     const [item] = query.items();
-    expect(query.selection()).toEqual({ kind: 'item', id: item!.itemId, name: 'Desk', size: `4' 6" × 2'` });
+    expect(query.selection()).toEqual({
+      kind: 'item',
+      id: item!.itemId,
+      name: 'Desk',
+      size: `4' 6" × 2'`,
+      width: null,
+      height: 2.5,
+      heights: null,
+    });
     expect(query.activeTool()).toBe('select');
     expect(query.itemPreview()).toBeNull();
   });
