@@ -1,7 +1,7 @@
 import { Html } from '@react-three/drei';
 import type { ThreeEvent } from '@react-three/fiber';
 import { toolEvent, useEditorQuery } from '../store';
-import { fromScene, toScene } from './coords';
+import { fromScene, sceneYaw, toScene } from './coords';
 
 const GROUND_SIZE = 4000;
 
@@ -46,6 +46,26 @@ export function RoomToolPreview() {
       <mesh position={toScene(center, 0.02)} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[width, length]} />
         <meshBasicMaterial color="#3d8bfd" transparent opacity={0.25} depthWrite={false} />
+      </mesh>
+      <Html position={toScene(center, 0.5)} center className="size-label">
+        {preview.label}
+      </Html>
+    </group>
+  );
+}
+
+/** The wall and length label shown while dragging out a wall. */
+export function WallToolPreview() {
+  const preview = useEditorQuery((q) => q.wallToolPreview());
+  if (!preview) return null;
+  const { from, to } = preview;
+  const center = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+  const angle = Math.atan2(to.y - from.y, to.x - from.x);
+  return (
+    <group>
+      <mesh position={toScene(center, 0.02)} rotation={[-Math.PI / 2, 0, sceneYaw(angle)]}>
+        <planeGeometry args={[Math.max(preview.length, 0.05), 0.5]} />
+        <meshBasicMaterial color="#3d8bfd" transparent opacity={0.5} depthWrite={false} />
       </mesh>
       <Html position={toScene(center, 0.5)} center className="size-label">
         {preview.label}
