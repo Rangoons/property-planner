@@ -1,5 +1,5 @@
 import { openDB, type DBSchema } from 'idb';
-import type { Id, Project } from '../core/model';
+import type { Id } from '../core/model';
 import type { ProjectStorage } from '../core/storage';
 
 const DB_NAME = 'property-planner';
@@ -8,7 +8,7 @@ const DB_VERSION = 1;
 const PROJECT_KEY = 'current';
 
 interface PlannerDB extends DBSchema {
-  projects: { key: string; value: Project };
+  projects: { key: string; value: unknown };
   images: { key: Id; value: Blob };
 }
 

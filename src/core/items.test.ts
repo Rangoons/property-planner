@@ -251,3 +251,24 @@ describe('undo and redo', () => {
     expect(playSession([...placed, 'undo']).selection()).toBeNull();
   });
 });
+
+describe('items in plan copies', () => {
+  it('changes only the active plan’s items', () => {
+    const placed = placeItem('furniture.sofa', p(10, 10));
+    const before = playSession(placed);
+    const todayId = before.activePlan().id;
+    const itemId = before.items()[0]!.itemId;
+
+    const query = playSession([
+      ...placed,
+      { command: { type: 'duplicatePlan', planId: todayId } },
+      { command: { type: 'rotateItem', itemId, byDeg: 90 } },
+      { command: { type: 'moveItem', itemId, position: p(2, 2) } },
+      ...placeItem('furniture.rug', p(5, 5)),
+      { command: { type: 'deleteItem', itemId } },
+      { command: { type: 'switchPlan', planId: todayId } },
+    ]);
+
+    expect(query.items()).toEqual([expect.objectContaining({ itemId, position: p(10, 10), rotationDeg: 0 })]);
+  });
+});
