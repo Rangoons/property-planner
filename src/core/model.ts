@@ -17,9 +17,14 @@ export interface Project {
 }
 
 export interface Site {
+  /** The satellite image, held in the image store. */
   imageId: Id | null;
+  /** The image's size in pixels. */
+  imageSize: { width: number; height: number } | null;
   feetPerPixel: number;
+  /** Clockwise as seen from above (plan y points down the screen in top view). */
   rotationDeg: number;
+  /** Where the image's center sits, in plan coordinates. */
   offset: Vec2;
 }
 

@@ -1,27 +1,74 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 import { createEditor, type Command, type Queries } from './core/editor';
-import type { Project } from './core/model';
+import { createMemoryImageStore } from './core/imageStore';
+import type { Id } from './core/model';
 
 // Zustand is the bridge from the editor core to React. The core owns the
-// project; this store only mirrors it so components re-render on change.
+// project and the setup; this store only counts changes so components
+// re-render.
 const editor = createEditor();
 
-const useEditorStore = create<{ project: Project }>(() => ({
-  project: editor.query.project(),
-}));
+/** Satellite images by id. In memory until autosave makes it persistent. */
+export const imageStore = createMemoryImageStore<Blob>();
 
-editor.subscribe(() => useEditorStore.setState({ project: editor.query.project() }));
+const useEditorStore = create<{ version: number }>(() => ({ version: 0 }));
+
+editor.subscribe(() => useEditorStore.setState((s) => ({ version: s.version + 1 })));
+
+// Images uploaded this session that the project may no longer use.
+const uploadedImageIds = new Set<Id>();
+
+editor.subscribe(() => {
+  if (editor.query.setup()) return;
+  const keep = editor.query.project().site.imageId;
+  for (const id of uploadedImageIds) {
+    if (id === keep) continue;
+    uploadedImageIds.delete(id);
+    void imageStore.delete(id);
+  }
+});
+
+/** Puts an uploaded image in the store and returns its id. */
+export async function storeImage(id: Id, image: Blob): Promise<void> {
+  uploadedImageIds.add(id);
+  await imageStore.put(id, image);
+}
 
 /**
  * Reads editor state through a core query. The query reruns only when the
- * project changes, so it may safely return new objects or arrays.
+ * editor changes, so it may safely return new objects or arrays.
  */
 export function useEditorQuery<T>(select: (query: Queries) => T): T {
-  const project = useEditorStore((state) => state.project);
-  return useMemo(() => select(editor.query), [project]);
+  const version = useEditorStore((state) => state.version);
+  return useMemo(() => select(editor.query), [version]);
 }
 
 export function dispatch(command: Command): void {
   editor.dispatch(command);
+}
+
+export function typeValue(text: string): void {
+  editor.typeValue(text);
+}
+
+/** An object URL for an image in the store, or null while it loads. */
+export function useImageUrl(imageId: Id | null): string | null {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    setUrl(null);
+    if (!imageId) return;
+    let cancelled = false;
+    let objectUrl: string | undefined;
+    void imageStore.get(imageId).then((blob) => {
+      if (cancelled || !blob) return;
+      objectUrl = URL.createObjectURL(blob);
+      setUrl(objectUrl);
+    });
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [imageId]);
+  return url;
 }
