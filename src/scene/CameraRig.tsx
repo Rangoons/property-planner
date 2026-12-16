@@ -2,7 +2,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect } from 'react';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { cameraPose, orbit, pan, readWheel, tick, zoomBy } from '../core/camera';
-import { isDraggingItem, isDraggingWall, isDrawingToolActive } from '../store';
+import { currentElevation, isDraggingItem, isDraggingWall, isDrawingToolActive } from '../store';
 import { cameraActions, updateCamera, useCameraStore } from './cameraStore';
 import { toThree } from './coords';
 
@@ -130,6 +130,10 @@ export function CameraRig() {
     const fovDeg = camera instanceof PerspectiveCamera ? camera.fov : 45;
     const aspect = state.size.width / Math.max(1, state.size.height);
     const pose = cameraPose(view, { fovDeg, aspect });
+    // The camera looks at the floor of the level being worked on.
+    const lift = currentElevation();
+    pose.eye.height += lift;
+    pose.target.height += lift;
     toThree(pose.eye, camera.position);
     toThree(pose.up, camera.up);
     camera.lookAt(toThree(pose.target, lookAt));

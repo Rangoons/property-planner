@@ -18,6 +18,16 @@ import {
 import { formatArea, formatLength, parseLength, snapToGrid } from './units';
 import { cutawayWalls, roomFloors, roomLabels, roomSize, roomWallFaces, syncRooms, type RoomFloor, type RoomLabel } from './rooms';
 import { catalogEntry, defaultOptions } from './catalog';
+import {
+  addLevel,
+  canDeleteLevel,
+  deleteLevel,
+  levelAfterDelete,
+  levelStack,
+  renameLevel,
+  setCeilingHeight,
+  type LevelView,
+} from './levels';
 import { itemSize, itemView, itemViews, normalizeRotation, snapItemPosition, type ItemView } from './items';
 import {
   areaSummary,
@@ -73,7 +83,7 @@ export type ToolEvent =
    */
   | { type: 'click'; target: HitTarget; modifier?: boolean };
 
-/** What is selected: a wall, room or item on the ground level. */
+/** What is selected: a wall, room or item on the current level. */
 export type Selection = { kind: 'wall'; id: Id } | { kind: 'room'; id: Id } | { kind: 'item'; id: Id };
 
 /** What the side panel shows for the selection. */
@@ -89,10 +99,11 @@ export type SelectionView =
   | { kind: 'item'; id: Id; name: string; size: string };
 
 /**
- * A size field in the side panel: a selected wall's length, or a selected
- * rectangular room's inside width (along x) or length (along y).
+ * A size field: a selected wall's length, a selected rectangular room's
+ * inside width (along x) or length (along y), or the current level's
+ * ceiling height.
  */
-export type SizeField = 'wallLength' | 'roomWidth' | 'roomLength';
+export type SizeField = 'wallLength' | 'roomWidth' | 'roomLength' | 'ceilingHeight';
 
 /** A size being typed in the side panel. */
 export interface SizeEdit {
@@ -159,6 +170,21 @@ export type Command =
   | { type: 'switchPlan'; planId: Id }
   /** Shows the next plan in the list, wrapping around to the first. */
   | { type: 'switchToNextPlan' }
+  /** Adds an empty level on top of the house or under it (a basement), and switches to it. */
+  | { type: 'addLevel'; where: 'above' | 'below' }
+  | { type: 'renameLevel'; levelId: Id; name: string }
+  /**
+   * Removes a level and everything on it (the shell confirms first). The
+   * last level stays. Removing the current level moves to the one below.
+   */
+  | { type: 'deleteLevel'; levelId: Id }
+  /** Ignored when the height is out of range (see MIN_CEILING_HEIGHT). */
+  | { type: 'setCeilingHeight'; levelId: Id; height: number }
+  /** Works on another level of the active plan. View state: not recorded for undo. */
+  | { type: 'switchLevel'; levelId: Id }
+  /** Works on the level above or below the current one (the switcher's arrows). */
+  | { type: 'levelUp' }
+  | { type: 'levelDown' }
   /** Four walls around a rectangle; `from` and `to` are opposite corners on the wall centerlines. */
   | { type: 'addRoom'; levelId: Id; from: Vec2; to: Vec2 }
   /** One wall between two points on the plan. */
@@ -189,6 +215,11 @@ export type Command =
   | { type: 'setupNext' }
   | { type: 'setupBack' };
 
+/** A level to draw, with whether it is the one being worked on. */
+export interface ShownLevel extends LevelView {
+  current: boolean;
+}
+
 /** The satellite image as it lies on the ground. Lengths in feet. */
 export interface GroundImage {
   imageId: Id;
@@ -216,7 +247,24 @@ export interface Queries {
   /** False when only one plan is left. */
   canDeletePlan(): boolean;
   levels(): readonly Level[];
+  /** The active plan's levels, bottom to top, with their heights off the ground. */
+  levelStack(): LevelView[];
   groundLevel(): Readonly<Level>;
+  /** The level the tools work on. */
+  currentLevel(): Readonly<Level>;
+  /**
+   * The levels to draw, bottom to top: the current one and those below it
+   * (which the shell may fade). Levels above the current one are hidden.
+   */
+  shownLevels(): ShownLevel[];
+  /** Whether to draw the ground (grass and image): not while working below ground level. */
+  groundShown(): boolean;
+  /** Whether there is a level above the current one. */
+  canGoUp(): boolean;
+  /** False when only one level is left. */
+  canDeleteLevel(): boolean;
+  /** Whether there is a level below the current one. */
+  canGoDown(): boolean;
   /** The property setup, or null when it is closed. */
   setup(): SetupView | null;
   /** The satellite image on the ground, or null before the setup is done. */
@@ -230,21 +278,21 @@ export interface Queries {
   wallToolPreview(): WallToolPreview | null;
   /** The selected wall, room or item, or null when nothing is selected. */
   selection(): SelectionView | null;
-  /** Boxes to draw for the walls of a level (the ground level by default). */
+  /** Boxes to draw for the walls of a level (the current level by default). */
   wallSolids(levelId?: Id): WallSolid[];
-  /** The floor of each room on a level (the ground level by default). */
+  /** The floor of each room on a level (the current level by default). */
   roomFloors(levelId?: Id): RoomFloor[];
-  /** Name and area labels for the rooms of a level (the ground level by default). */
+  /** Name and area labels for the rooms of a level (the current level by default). */
   roomLabels(levelId?: Id): RoomLabel[];
   /** Room area per level of the active plan, compared with another plan when given. */
   areaSummary(comparePlanId?: Id): AreaSummary;
   /**
-   * The walls of a level (the ground level by default) that cutaway mode
+   * The walls of a level (the current level by default) that cutaway mode
    * drops to stubs when the camera looks along `facing`: those on the
    * camera's side of a room they border.
    */
   cutawayWalls(facing: Vec2, levelId?: Id): Id[];
-  /** The items on a level (the ground level by default), with one being dragged shown where it is now. */
+  /** The items on a level (the current level by default), with one being dragged shown where it is now. */
   items(levelId?: Id): ItemView[];
   /** The item being placed from the catalog, where it would land, or null. */
   itemPreview(): ItemView | null;
@@ -315,6 +363,11 @@ interface State {
   setup: SetupState | null;
   /** Not part of the undo history. */
   selection: Selection | null;
+  /**
+   * The level the tools work on. View state: not undone or saved. When the
+   * level is gone (or the plan lacks it), the ground level is current.
+   */
+  currentLevelId: Id | null;
 }
 
 export function createEditor(options: EditorOptions = {}): Editor {
@@ -325,6 +378,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     // even if the setup was skipped; it can be run again from the menu.
     setup: options.project ? null : startSetup(),
     selection: null,
+    currentLevelId: null,
   };
   const listeners = new Set<() => void>();
   let activeTool: ActiveTool = 'select';
@@ -361,7 +415,12 @@ export function createEditor(options: EditorOptions = {}): Editor {
    * `record` is false. Returns whether anything changed.
    */
   const commit = (next: State, record = true): boolean => {
-    if (next.project === state.project && next.setup === state.setup && next.selection === state.selection) {
+    if (
+      next.project === state.project &&
+      next.setup === state.setup &&
+      next.selection === state.selection &&
+      next.currentLevelId === state.currentLevelId
+    ) {
       return false;
     }
     if (record && next.project !== state.project) {
@@ -386,11 +445,13 @@ export function createEditor(options: EditorOptions = {}): Editor {
   };
 
   const levelById = (levelId: Id | undefined): Level => {
-    if (levelId === undefined) return query.groundLevel();
+    if (levelId === undefined) return query.currentLevel();
     const level = activePlan().levels.find((l) => l.id === levelId);
     if (!level) throw new Error(`Level ${levelId} not found`);
     return level;
   };
+
+  const currentIndex = () => activePlan().levels.indexOf(query.currentLevel() as Level);
 
   const query: Queries = {
     project: () => state.project,
@@ -398,12 +459,24 @@ export function createEditor(options: EditorOptions = {}): Editor {
     activePlan,
     canDeletePlan: () => canDeletePlan(state.project),
     levels: () => activePlan().levels,
+    levelStack: () => levelStack(activePlan()),
     groundLevel: () => {
       const plan = activePlan();
       const level = plan.levels.find((l) => l.id === plan.groundLevelId);
       if (!level) throw new Error(`Ground level ${plan.groundLevelId} not found`);
       return level;
     },
+    currentLevel: () => currentLevelOf(shown(), state.currentLevelId),
+    shownLevels: () => {
+      const current = query.currentLevel().id;
+      const stack = levelStack(activePlan());
+      const index = stack.findIndex((l) => l.id === current);
+      return stack.slice(0, index + 1).map((l) => ({ ...l, current: l.id === current }));
+    },
+    groundShown: () => !levelStack(activePlan()).find((l) => l.id === query.currentLevel().id)?.underground,
+    canDeleteLevel: () => canDeleteLevel(activePlan()),
+    canGoUp: () => currentIndex() < activePlan().levels.length - 1,
+    canGoDown: () => currentIndex() > 0,
     setup: () => {
       const setup = state.setup;
       if (!setup) return null;
@@ -432,7 +505,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     justThisWall: () => justThisWall,
     roomToolPreview: () => (drag && activeTool === 'room' ? roomPreview(drag.from, drag.to) : null),
     wallToolPreview: () => (drag && activeTool === 'wall' ? wallPreview(drag.from, drag.to) : null),
-    selection: () => (state.selection ? selectionView(query.groundLevel(), state.selection) : null),
+    selection: () => (state.selection ? selectionView(query.currentLevel(), state.selection) : null),
     wallSolids: (levelId) => wallSolids(levelById(levelId)),
     roomLabels: (levelId) => roomLabels(levelById(levelId)),
     roomFloors: (levelId) => roomFloors(levelById(levelId)),
@@ -463,10 +536,10 @@ export function createEditor(options: EditorOptions = {}): Editor {
   const snapItem = (catalogId: string, item: Item | null, rotationDeg: number, point: Vec2): Vec2 | null => {
     const entry = catalogEntry(catalogId);
     if (!entry) return null;
-    return snapItemPosition(query.groundLevel(), entry, itemSize(entry, item ?? undefined), rotationDeg, point);
+    return snapItemPosition(query.currentLevel(), entry, itemSize(entry, item ?? undefined), rotationDeg, point);
   };
 
-  const groundItem = (itemId: Id): Item | undefined => query.groundLevel().items.find((i) => i.id === itemId);
+  const levelItem = (itemId: Id): Item | undefined => query.currentLevel().items.find((i) => i.id === itemId);
 
   const placeEvent = (event: Exclude<ToolEvent, { type: 'click' }>) => {
     if (!placing) return;
@@ -481,7 +554,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     activeTool = 'select';
     if (!position) return;
     const itemId = newId();
-    const levelId = query.groundLevel().id;
+    const levelId = query.currentLevel().id;
     const next = applyCommand(state, { type: 'placeItem', levelId, catalogId, position, rotationDeg, itemId }, newId);
     commit(next === state ? next : { ...next, selection: { kind: 'item', id: itemId } });
   };
@@ -490,7 +563,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     if (event.type === 'pointerDown') {
       const target = event.target;
       if (target?.kind !== 'item') return;
-      const item = groundItem(target.itemId);
+      const item = levelItem(target.itemId);
       if (!item) return;
       moving = {
         itemId: item.id,
@@ -501,7 +574,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
       return;
     }
     if (!moving) return;
-    const item = groundItem(moving.itemId);
+    const item = levelItem(moving.itemId);
     const center = { x: event.point.x - moving.grab.x, y: event.point.y - moving.grab.y };
     const position = item ? snapItem(item.catalogId, item, item.rotationDeg, center) : null;
     if (event.type === 'pointerMove') {
@@ -555,7 +628,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     }
     const point =
       activeTool === 'wall'
-        ? snapWallPoint(query.groundLevel(), drag?.from ?? null, event.point)
+        ? snapWallPoint(query.currentLevel(), drag?.from ?? null, event.point)
         : snapToGrid(event.point);
     switch (event.type) {
       case 'pointerDown':
@@ -570,7 +643,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
         if (!drag) return;
         const { from } = drag;
         drag = null;
-        const levelId = query.groundLevel().id;
+        const levelId = query.currentLevel().id;
         run(activeTool === 'room' ? { type: 'addRoom', levelId, from, to: point } : { type: 'addWall', levelId, from, to: point });
         break;
       }
@@ -600,7 +673,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
       return;
     }
     // Measured against the wall as it was when the drag began.
-    const level = groundLevelOf(state.project);
+    const level = currentLevelOf(state.project, state.currentLevelId);
     const wall = level.walls.find((w) => w.id === wallDrag?.wallId);
     if (!wall) return;
     const normal = wallNormal(level, wall.id);
@@ -616,7 +689,20 @@ export function createEditor(options: EditorOptions = {}): Editor {
     notify();
   };
 
+  const typeCeilingHeight = (text: string) => {
+    sizeEdit = { field: 'ceilingHeight', text, error: null };
+    preview = null;
+    const feet = parseLength(text);
+    const levelId = currentLevelOf(state.project, state.currentLevelId).id;
+    const next = feet === null ? null : applyCommand(state, { type: 'setCeilingHeight', levelId, height: feet }, newId);
+    if (feet === null) sizeEdit.error = NOT_A_SIZE;
+    else if (next === state) sizeEdit.error = SIZE_DOES_NOT_FIT;
+    else if (next) preview = { project: next.project, movingWalls: [] };
+    notify();
+  };
+
   const typeSize = (field: SizeField, text: string) => {
+    if (field === 'ceilingHeight') return typeCeilingHeight(text);
     const selection = state.selection;
     if (!selection || (field === 'wallLength') !== (selection.kind === 'wall')) return;
     sizeEdit = { field, text, error: null };
@@ -625,7 +711,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     if (feet === null) {
       sizeEdit.error = NOT_A_SIZE;
     } else {
-      const level = query.groundLevel();
+      const level = currentLevelOf(state.project, state.currentLevelId);
       const change = resize(level, selection.id, field, feet, newId);
       if (change) {
         preview = {
@@ -758,7 +844,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
       notify();
     },
     replaceProject(project) {
-      state = { project, setup: null, selection: null };
+      state = { project, setup: null, selection: null, currentLevelId: null };
       sizeEdit = null;
       preview = null;
       wallDrag = null;
@@ -867,6 +953,47 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
       return withProject(switchPlan(project, command.planId));
     case 'switchToNextPlan':
       return withProject(switchPlan(project, nextPlanId(project)));
+    case 'renameLevel':
+      return withProject(editPlan(project, (plan) => renameLevel(plan, command.levelId, command.name)));
+    case 'deleteLevel': {
+      const plan = activePlanOf(project);
+      const next = editPlan(project, (p) => deleteLevel(p, command.levelId));
+      if (next === project) return state;
+      const current = currentLevelOf(project, state.currentLevelId).id;
+      if (current !== command.levelId) return withProject(next);
+      return { ...state, project: next, currentLevelId: levelAfterDelete(plan, current), selection: null };
+    }
+    case 'setCeilingHeight': {
+      let fits = true;
+      const next = editPlan(project, (plan) => {
+        const changed = setCeilingHeight(plan, command.levelId, command.height);
+        if (!changed) fits = false;
+        return changed ?? plan;
+      });
+      return fits ? withProject(next) : state;
+    }
+    case 'switchLevel': {
+      const plan = activePlanOf(project);
+      if (!plan.levels.some((l) => l.id === command.levelId)) return state;
+      if (currentLevelOf(project, state.currentLevelId).id === command.levelId) return state;
+      return { ...state, currentLevelId: command.levelId, selection: null };
+    }
+    case 'levelUp':
+    case 'levelDown': {
+      const levels = activePlanOf(project).levels;
+      const index = levels.indexOf(currentLevelOf(project, state.currentLevelId));
+      const next = levels[index + (command.type === 'levelUp' ? 1 : -1)];
+      return next ? applyCommand(state, { type: 'switchLevel', levelId: next.id }, newId) : state;
+    }
+    case 'addLevel': {
+      let levelId: Id = '';
+      const next = editPlan(project, (plan) => {
+        const added = addLevel(plan, command.where, newId);
+        levelId = added.levelId;
+        return added.plan;
+      });
+      return { ...state, project: next, currentLevelId: levelId, selection: null };
+    }
     case 'addRoom': {
       const { from, to } = command;
       const tooSmall = (a: number, b: number) => Math.abs(b - a) <= DEFAULT_WALL_THICKNESS;
@@ -1020,9 +1147,16 @@ function wallPreview(from: Vec2, to: Vec2): WallToolPreview {
   return { from, to, length, label: formatLength(length) };
 }
 
-function groundLevelOf(project: Project): Level {
+function activePlanOf(project: Project): Plan {
   const plan = project.plans.find((p) => p.id === project.activePlanId);
-  const level = plan?.levels.find((l) => l.id === plan.groundLevelId);
+  if (!plan) throw new Error(`Active plan ${project.activePlanId} not found`);
+  return plan;
+}
+
+/** The current level of the active plan, or its ground level when the current one isn't there. */
+function currentLevelOf(project: Project, currentLevelId: Id | null): Level {
+  const plan = activePlanOf(project);
+  const level = plan.levels.find((l) => l.id === currentLevelId) ?? plan.levels.find((l) => l.id === plan.groundLevelId);
   if (!level) throw new Error('Ground level of the active plan not found');
   return level;
 }
@@ -1081,6 +1215,13 @@ function editWalls(project: Project, levelId: Id, newId: IdGenerator, edit: (lev
       };
     }),
   };
+}
+
+/** Changes the active plan; returns the same project if the plan didn't change. */
+function editPlan(project: Project, edit: (plan: Plan) => Plan): Project {
+  const plan = activePlanOf(project);
+  const next = edit(plan);
+  return next === plan ? project : { ...project, plans: project.plans.map((p) => (p === plan ? next : p)) };
 }
 
 /** The active plan's levels. Plan copies share ids, so item edits look only here. */

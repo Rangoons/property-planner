@@ -111,7 +111,7 @@ function RoomName({ roomId, name }: { roomId: string; name: string }) {
  * A size field. Typing previews the change; Enter keeps it and Escape or
  * leaving the field puts things back.
  */
-function SizeInput({ field, label, value }: { field: SizeField; label: string; value: string }) {
+export function SizeInput({ field, label, value }: { field: SizeField; label: string; value: string }) {
   const edit = useEditorQuery((q) => q.sizeEdit());
   const editing = edit?.field === field;
   const [draft, setDraft] = useState(value);
