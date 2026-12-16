@@ -97,6 +97,13 @@ button {
   margin: 0 8px 8px;
   border-radius: 0 8px 8px 8px;
   background: #eef2f5;
+  overflow-x: auto;
+}
+
+.catalog-item {
+  flex: none;
+  touch-action: none;
+  user-select: none;
 }
 
 .catalog-item {
@@ -119,6 +126,26 @@ button {
 
 .catalog-item.active {
   border-color: #3d8bfd;
+}
+
+.catalog-category {
+  margin: auto 0;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-size: 13px;
+  font-weight: 600;
+  color: #6b7780;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.side-panel-row {
+  display: flex;
+  gap: 6px;
+}
+
+.side-panel-row button {
+  flex: 1;
 }
 
 .catalog-empty {

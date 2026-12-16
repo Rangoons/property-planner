@@ -1,20 +1,32 @@
 import { useEffect, useState } from 'react';
-import { dispatch, useEditorQuery } from '../store';
+import { dispatch, rotate, selectTool, useEditorQuery } from '../store';
 
 const deleteSelection = () => dispatch({ type: 'deleteSelection' });
 
-/** Shows the selected wall or room, with a delete button. Rooms can be renamed here. */
+/** Clockwise from above, as The Sims turns things. */
+const ROTATE_STEP = -90;
+const FINE_ROTATE_STEP = -45;
+
+/** Shows the selected wall, room or item, with a delete button. Rooms can be renamed and items rotated here. */
 export function SidePanel() {
   const selection = useEditorQuery((q) => q.selection());
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Delete' && e.key !== 'Backspace') return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
-      e.preventDefault();
-      deleteSelection();
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        deleteSelection();
+      } else if (e.key.toLowerCase() === 'r') {
+        // Shift turns in 45° steps.
+        e.preventDefault();
+        rotate(e.shiftKey ? FINE_ROTATE_STEP : ROTATE_STEP);
+      } else if (e.key === 'Escape') {
+        // Puts down an item picked from the catalog without placing it.
+        selectTool('select');
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -26,9 +38,19 @@ export function SidePanel() {
       {selection.kind === 'room' ? (
         <RoomName key={selection.id} roomId={selection.id} name={selection.name} />
       ) : (
-        <h2>Wall</h2>
+        <h2>{selection.kind === 'item' ? selection.name : 'Wall'}</h2>
       )}
       <p className="side-panel-size">{selection.size}</p>
+      {selection.kind === 'item' && (
+        <div className="side-panel-row">
+          <button type="button" title="Rotate (R)" onClick={() => rotate(ROTATE_STEP)}>
+            Rotate 90°
+          </button>
+          <button type="button" title="Rotate 45° (Shift+R)" onClick={() => rotate(FINE_ROTATE_STEP)}>
+            45°
+          </button>
+        </div>
+      )}
       <button type="button" onClick={deleteSelection}>
         Delete
       </button>

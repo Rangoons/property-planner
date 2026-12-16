@@ -1,6 +1,10 @@
 import { useState, type ReactNode } from 'react';
+import { catalogCategory } from '../core/catalog';
 import type { ToolName } from '../core/editor';
-import { selectTool, useEditorQuery } from '../store';
+import { pickItem, selectTool, useEditorQuery } from '../store';
+import { ItemThumbnail } from './ItemThumbnail';
+
+const FURNITURE = catalogCategory('furniture');
 
 type Mode = 'build' | 'decorate';
 
@@ -28,6 +32,7 @@ const BUILD_TOOLS: { tool: ToolName; label: string; icon: ReactNode }[] = [
 export function BottomPanel() {
   const [mode, setMode] = useState<Mode>('build');
   const activeTool = useEditorQuery((q) => q.activeTool());
+  const placing = useEditorQuery((q) => q.itemPreview()?.catalogId ?? null);
 
   const switchMode = (next: Mode) => {
     setMode(next);
@@ -64,7 +69,29 @@ export function BottomPanel() {
               <span>{label}</span>
             </button>
           ))}
-        {mode === 'decorate' && <p className="catalog-empty">Paint, floors and more are coming soon.</p>}
+        {mode === 'decorate' && (
+          <>
+            <h3 className="catalog-category">Furniture</h3>
+            {FURNITURE.map((entry) => (
+              <button
+                key={entry.id}
+                type="button"
+                className={`catalog-item${placing === entry.id ? ' active' : ''}`}
+                aria-pressed={placing === entry.id}
+                title={`Drag a ${entry.name.toLowerCase()} into a room`}
+                // Pressing picks the item up: drag it into the view and let go, or click and then click the floor.
+                onPointerDown={(e) => {
+                  if (e.button !== 0) return;
+                  e.preventDefault();
+                  pickItem(entry.id);
+                }}
+              >
+                <ItemThumbnail entry={entry} />
+                <span>{entry.name}</span>
+              </button>
+            ))}
+          </>
+        )}
       </div>
     </footer>
   );

@@ -1,5 +1,5 @@
 import { nanoid } from 'nanoid';
-import type { Id, Level, Plan, Project, Vec2 } from './model';
+import type { Id, Item, Level, Plan, Project, Vec2 } from './model';
 import { DEFAULT_WALL_THICKNESS, newProject, type IdGenerator } from './project';
 import {
   chooseImage,
@@ -16,6 +16,8 @@ import {
 } from './setup';
 import { formatLength, snapToGrid } from './units';
 import { cutawayWalls, roomFloors, roomLabels, roomSize, syncRooms, type RoomFloor, type RoomLabel } from './rooms';
+import { catalogEntry, defaultOptions } from './catalog';
+import { itemSize, itemView, itemViews, normalizeRotation, snapItemPosition, type ItemView } from './items';
 import { addRectangleWalls, addWall, removeWalls, snapWallPoint, wallLength, wallSolids, type WallSolid } from './walls';
 
 /**
@@ -25,28 +27,35 @@ import { addRectangleWalls, addWall, removeWalls, snapWallPoint, wallLength, wal
 export type HitTarget =
   | { kind: 'wall'; wallId: Id; face: 'left' | 'right' }
   | { kind: 'room'; roomId: Id }
+  | { kind: 'item'; itemId: Id }
   | { kind: 'ground' };
 
 /** A pointer action from the shell, already turned into plan coordinates (feet). */
 export type ToolEvent =
-  | { type: 'pointerDown'; point: Vec2 }
+  /** `target` is what was pressed on, when that matters (an item, to drag it). */
+  | { type: 'pointerDown'; point: Vec2; target?: HitTarget }
   | { type: 'pointerMove'; point: Vec2 }
   | { type: 'pointerUp'; point: Vec2 }
   /** A click (press and release without a drag) on something in the 3D view. */
   | { type: 'click'; target: HitTarget };
 
-/** What is selected: a wall or a room on the ground level. */
-export type Selection = { kind: 'wall'; id: Id } | { kind: 'room'; id: Id };
+/** What is selected: a wall, room or item on the ground level. */
+export type Selection = { kind: 'wall'; id: Id } | { kind: 'room'; id: Id } | { kind: 'item'; id: Id };
 
 /** What the side panel shows for the selection. */
 export type SelectionView =
   /** `size` is the wall's length, e.g. `12' 6"`. */
   | { kind: 'wall'; id: Id; size: string }
   /** `size` is the room's inside width × length, e.g. `12' × 10'`. */
-  | { kind: 'room'; id: Id; name: string; size: string };
+  | { kind: 'room'; id: Id; name: string; size: string }
+  /** `size` is the item's width × depth, e.g. `7' × 3'`. */
+  | { kind: 'item'; id: Id; name: string; size: string };
 
 /** The tools in the bottom panel. `select` is the default. */
 export type ToolName = 'select' | 'room' | 'wall';
+
+/** The active tool: one from the bottom panel, or `place` while an item picked from the catalog is being placed. */
+export type ActiveTool = ToolName | 'place';
 
 /** The rectangle being dragged out with the Room tool. */
 export interface RoomToolPreview {
@@ -84,6 +93,12 @@ export type Command =
   | { type: 'addRoom'; levelId: Id; from: Vec2; to: Vec2 }
   /** One wall between two points on the plan. */
   | { type: 'addWall'; levelId: Id; from: Vec2; to: Vec2 }
+  /** A catalog item, at an exact position (the tool snaps before sending this). */
+  | { type: 'placeItem'; levelId: Id; catalogId: string; position: Vec2; rotationDeg: number; itemId?: Id }
+  | { type: 'moveItem'; itemId: Id; position: Vec2 }
+  /** Turns an item by `byDeg`, counterclockwise from above. */
+  | { type: 'rotateItem'; itemId: Id; byDeg: number }
+  | { type: 'deleteItem'; itemId: Id }
   /** Runs the property setup again, to replace or realign the image. */
   | { type: 'openSetup' }
   | { type: 'cancelSetup' }
@@ -126,10 +141,10 @@ export interface Queries {
   setup(): SetupView | null;
   /** The satellite image on the ground, or null before the setup is done. */
   groundImage(): GroundImage | null;
-  activeTool(): ToolName;
+  activeTool(): ActiveTool;
   roomToolPreview(): RoomToolPreview | null;
   wallToolPreview(): WallToolPreview | null;
-  /** The selected wall or room, or null when nothing is selected. */
+  /** The selected wall, room or item, or null when nothing is selected. */
   selection(): SelectionView | null;
   /** Boxes to draw for the walls of a level (the ground level by default). */
   wallSolids(levelId?: Id): WallSolid[];
@@ -143,6 +158,12 @@ export interface Queries {
    * camera's side of a room they border.
    */
   cutawayWalls(facing: Vec2, levelId?: Id): Id[];
+  /** The items on a level (the ground level by default), with one being dragged shown where it is now. */
+  items(levelId?: Id): ItemView[];
+  /** The item being placed from the catalog, where it would land, or null. */
+  itemPreview(): ItemView | null;
+  /** Whether an item is being dragged, so the pointer belongs to it rather than the camera. */
+  isDraggingItem(): boolean;
   canUndo(): boolean;
   canRedo(): boolean;
 }
@@ -152,6 +173,13 @@ export interface Editor {
   dispatch(command: Command): void;
   selectTool(tool: ToolName): void;
   toolEvent(event: ToolEvent): void;
+  /** Picks a catalog item to place: it follows the pointer and drops where the pointer is released. */
+  pickItem(catalogId: string): void;
+  /**
+   * Turns the selected item, or the item being placed, by `byDeg`
+   * (90 for R or the button, 45 with the modifier key; negative turns back).
+   */
+  rotate(byDeg: number): void;
   /** A size or value typed by the user, such as `12' 6"`. */
   typeValue(text: string): void;
   /** Called after every change. Returns an unsubscribe function. */
@@ -189,8 +217,14 @@ export function createEditor(options: EditorOptions = {}): Editor {
     selection: null,
   };
   const listeners = new Set<() => void>();
-  let activeTool: ToolName = 'select';
+  let activeTool: ActiveTool = 'select';
   let drag: { from: Vec2; to: Vec2 } | null = null;
+  /** The catalog item being placed, and where it would land (null until the pointer is over the plan). */
+  let placing: { catalogId: string; rotationDeg: number; position: Vec2 | null } | null = null;
+  /** The item being dragged: where it was grabbed from its center, and where it would land. */
+  let moving: { itemId: Id; grab: Vec2; position: Vec2 } | null = null;
+  /** Whether the press that dropped an item began on the plan, so its click is still to come and must not select. */
+  let dropClickPending = false;
 
   const notify = () => {
     for (const listener of listeners) listener();
@@ -272,16 +306,98 @@ export function createEditor(options: EditorOptions = {}): Editor {
     roomLabels: (levelId) => roomLabels(levelById(levelId)),
     roomFloors: (levelId) => roomFloors(levelById(levelId)),
     cutawayWalls: (facing, levelId) => cutawayWalls(levelById(levelId), facing),
+    items: (levelId) => {
+      const views = itemViews(levelById(levelId));
+      if (!moving) return views;
+      const { itemId, position } = moving;
+      return views.map((v) => (v.itemId === itemId ? { ...v, position } : v));
+    },
+    itemPreview: () => {
+      if (!placing?.position) return null;
+      const { catalogId, rotationDeg, position } = placing;
+      const entry = catalogEntry(catalogId);
+      return itemView({ id: '', catalogId, position, rotationDeg, options: entry ? defaultOptions(entry) : {} });
+    },
+    isDraggingItem: () => moving !== null,
     canUndo: () => past.length > 0,
     canRedo: () => future.length > 0,
   };
 
+  /** Where an item would land with its center at `point`, or null if the item or its catalog entry is gone. */
+  const snapItem = (catalogId: string, item: Item | null, rotationDeg: number, point: Vec2): Vec2 | null => {
+    const entry = catalogEntry(catalogId);
+    if (!entry) return null;
+    return snapItemPosition(query.groundLevel(), entry, itemSize(entry, item ?? undefined), rotationDeg, point);
+  };
+
+  const groundItem = (itemId: Id): Item | undefined => query.groundLevel().items.find((i) => i.id === itemId);
+
+  const placeEvent = (event: Exclude<ToolEvent, { type: 'click' }>) => {
+    if (!placing) return;
+    const position = snapItem(placing.catalogId, null, placing.rotationDeg, event.point);
+    if (event.type !== 'pointerUp') {
+      if (event.type === 'pointerDown') dropClickPending = true;
+      placing = { ...placing, position };
+      return;
+    }
+    const { catalogId, rotationDeg } = placing;
+    placing = null;
+    activeTool = 'select';
+    if (!position) return;
+    const itemId = newId();
+    const levelId = query.groundLevel().id;
+    const next = applyCommand(state, { type: 'placeItem', levelId, catalogId, position, rotationDeg, itemId }, newId);
+    commit(next === state ? next : { ...next, selection: { kind: 'item', id: itemId } });
+  };
+
+  const selectEvent = (event: Exclude<ToolEvent, { type: 'click' }>) => {
+    if (event.type === 'pointerDown') {
+      const target = event.target;
+      if (target?.kind !== 'item') return;
+      const item = groundItem(target.itemId);
+      if (!item) return;
+      moving = {
+        itemId: item.id,
+        grab: { x: event.point.x - item.position.x, y: event.point.y - item.position.y },
+        position: item.position,
+      };
+      commit({ ...state, selection: { kind: 'item', id: item.id } });
+      return;
+    }
+    if (!moving) return;
+    const item = groundItem(moving.itemId);
+    const center = { x: event.point.x - moving.grab.x, y: event.point.y - moving.grab.y };
+    const position = item ? snapItem(item.catalogId, item, item.rotationDeg, center) : null;
+    if (event.type === 'pointerMove') {
+      if (position) moving = { ...moving, position };
+      return;
+    }
+    const { itemId } = moving;
+    moving = null;
+    if (item && position && (position.x !== item.position.x || position.y !== item.position.y)) {
+      run({ type: 'moveItem', itemId, position });
+    }
+  };
+
   const toolEvent = (event: ToolEvent) => {
+    // Only the click that ends the dropping press is swallowed; the next press clears it.
+    const swallowClick = dropClickPending;
+    if (event.type === 'click' || event.type === 'pointerDown') dropClickPending = false;
     if (event.type === 'click') {
+      if (swallowClick) return;
       if (activeTool === 'select' && commit({ ...state, selection: selectionOf(event.target) })) notify();
       return;
     }
-    if (activeTool === 'select') return;
+    if (activeTool === 'place') {
+      placeEvent(event);
+      notify();
+      return;
+    }
+    if (activeTool === 'select') {
+      selectEvent(event);
+      notify();
+      return;
+    }
     const point =
       activeTool === 'wall'
         ? snapWallPoint(query.groundLevel(), drag?.from ?? null, event.point)
@@ -312,6 +428,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     // Drop a selection that the undo or redo took away.
     if (state.selection && !query.selection()) state = { ...state, selection: null };
     drag = null;
+    moving = null;
     notify();
   };
 
@@ -324,8 +441,30 @@ export function createEditor(options: EditorOptions = {}): Editor {
       if (tool === activeTool) return;
       activeTool = tool;
       drag = null;
+      placing = null;
+      moving = null;
       if (tool !== 'select') state = { ...state, selection: null };
       notify();
+    },
+    pickItem(catalogId) {
+      if (!catalogEntry(catalogId)) return;
+      activeTool = 'place';
+      drag = null;
+      moving = null;
+      placing = { catalogId, rotationDeg: 0, position: null };
+      state = { ...state, selection: null };
+      notify();
+    },
+    rotate(byDeg) {
+      if (placing) {
+        const rotationDeg = normalizeRotation(placing.rotationDeg + byDeg);
+        const position = placing.position && snapItem(placing.catalogId, null, rotationDeg, placing.position);
+        placing = { ...placing, rotationDeg, position };
+        notify();
+        return;
+      }
+      if (moving || state.selection?.kind !== 'item') return;
+      if (run({ type: 'rotateItem', itemId: state.selection.id, byDeg })) notify();
     },
     toolEvent,
     typeValue(text) {
@@ -398,10 +537,40 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
         state,
         selection.kind === 'wall'
           ? { type: 'deleteWall', wallId: selection.id }
-          : { type: 'deleteRoom', roomId: selection.id },
+          : selection.kind === 'room'
+            ? { type: 'deleteRoom', roomId: selection.id }
+            : { type: 'deleteItem', itemId: selection.id },
         newId,
       );
       return next === state ? state : { ...next, selection: null };
+    }
+    case 'placeItem': {
+      const entry = catalogEntry(command.catalogId);
+      if (!entry) return state;
+      const item: Item = {
+        id: command.itemId ?? newId(),
+        catalogId: entry.id,
+        position: { ...command.position },
+        rotationDeg: normalizeRotation(command.rotationDeg),
+        options: defaultOptions(entry),
+      };
+      return withProject(editItems(project, command.levelId, (items) => [...items, item]));
+    }
+    case 'moveItem':
+      return withProject(
+        editItem(project, command.itemId, (item) => ({ ...item, position: { ...command.position } })),
+      );
+    case 'rotateItem':
+      return withProject(
+        editItem(project, command.itemId, (item) => ({
+          ...item,
+          rotationDeg: normalizeRotation(item.rotationDeg + command.byDeg),
+        })),
+      );
+    case 'deleteItem': {
+      const level = activeLevels(project).find((l) => l.items.some((i) => i.id === command.itemId));
+      if (!level) return state;
+      return withProject(editItems(project, level.id, (items) => items.filter((i) => i.id !== command.itemId)));
     }
     case 'addRoom': {
       const { from, to } = command;
@@ -469,6 +638,8 @@ function selectionOf(target: HitTarget): Selection | null {
       return { kind: 'wall', id: target.wallId };
     case 'room':
       return { kind: 'room', id: target.roomId };
+    case 'item':
+      return { kind: 'item', id: target.itemId };
     case 'ground':
       return null;
   }
@@ -479,6 +650,12 @@ function selectionView(level: Level, selection: Selection): SelectionView | null
   if (selection.kind === 'wall') {
     const length = wallLength(level, selection.id);
     return length === null ? null : { kind: 'wall', id: selection.id, size: formatLength(length) };
+  }
+  if (selection.kind === 'item') {
+    const item = level.items.find((i) => i.id === selection.id);
+    const view = item && itemView(item);
+    if (!view) return null;
+    return { kind: 'item', id: view.itemId, name: view.name, size: `${formatLength(view.width)} × ${formatLength(view.depth)}` };
   }
   const room = level.rooms.find((r) => r.id === selection.id);
   const size = roomSize(level, selection.id);
@@ -531,4 +708,28 @@ function editWalls(project: Project, levelId: Id, newId: IdGenerator, edit: (lev
       };
     }),
   };
+}
+
+/** The active plan's levels. Plan copies share ids, so item edits look only here. */
+function activeLevels(project: Project): Level[] {
+  return project.plans.find((p) => p.id === project.activePlanId)?.levels ?? [];
+}
+
+/** Changes the items of one level of the active plan. */
+function editItems(project: Project, levelId: Id, edit: (items: Item[]) => Item[]): Project {
+  return {
+    ...project,
+    plans: project.plans.map((plan) =>
+      plan.id !== project.activePlanId
+        ? plan
+        : { ...plan, levels: plan.levels.map((l) => (l.id === levelId ? { ...l, items: edit(l.items) } : l)) },
+    ),
+  };
+}
+
+/** Changes one item of the active plan; returns the same project if there is no such item. */
+function editItem(project: Project, itemId: Id, edit: (item: Item) => Item): Project {
+  const level = activeLevels(project).find((l) => l.items.some((i) => i.id === itemId));
+  if (!level) return project;
+  return editItems(project, level.id, (items) => items.map((i) => (i.id === itemId ? edit(i) : i)));
 }
