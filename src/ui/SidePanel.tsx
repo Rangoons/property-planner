@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { OPENING_CATALOG } from '../core/catalog';
-import type { SelectionView, SizeField } from '../core/editor';
+import type { SelectionView, SizeField, StairsView } from '../core/editor';
+import type { StairDirection } from '../core/stairs';
 import { cancelSize, commitSize, dispatch, rotate, selectTool, typeSize, useEditorQuery } from '../store';
 
 const deleteSelection = () => dispatch({ type: 'deleteSelection' });
@@ -54,6 +55,8 @@ export function SidePanel() {
             </>
           )}
         </>
+      ) : selection.kind === 'item' && selection.stairs ? (
+        <StairsPanel itemId={selection.id} stairs={selection.stairs} />
       ) : selection.kind === 'item' ? (
         <>
           <h2>{selection.name}</h2>
@@ -79,6 +82,49 @@ export function SidePanel() {
         Delete
       </button>
     </aside>
+  );
+}
+
+const DIRECTIONS: { id: StairDirection; label: string }[] = [
+  { id: 'north', label: 'N' },
+  { id: 'east', label: 'E' },
+  { id: 'south', label: 'S' },
+  { id: 'west', label: 'W' },
+];
+
+/** Selected stairs: their width, which way they climb, and their size. */
+function StairsPanel({ itemId, stairs }: { itemId: string; stairs: StairsView }) {
+  return (
+    <>
+      <h2>Stairs</h2>
+      <p className="side-panel-size">
+        {stairs.steps} steps, {stairs.rise} up over {stairs.run}
+      </p>
+      <SizeInput key={`${itemId}-w`} field="stairWidth" label="Width" value={stairs.width} />
+      <div className="side-panel-field">
+        <span>Up toward</span>
+        <div className="side-panel-row" role="radiogroup" aria-label="Direction">
+          {DIRECTIONS.map(({ id, label }) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={stairs.direction === id}
+              className={stairs.direction === id ? 'active' : ''}
+              title={id[0]!.toUpperCase() + id.slice(1)}
+              onClick={() => dispatch({ type: 'setStairDirection', itemId, direction: id })}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="side-panel-row">
+        <button type="button" title="Rotate (R)" onClick={() => rotate(ROTATE_STEP)}>
+          Rotate 90°
+        </button>
+      </div>
+    </>
   );
 }
 

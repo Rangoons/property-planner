@@ -133,6 +133,23 @@ button {
   flex: 1;
 }
 
+.side-panel-row button.active {
+  border-color: #3d8bfd;
+  background: #e6f0ff;
+}
+
+/* Shown in the Build catalog when stairs can't be placed yet. */
+.catalog-message {
+  align-self: center;
+  max-width: 360px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #fff7e0;
+  color: #5c4a14;
+  font-size: 13px;
+}
+
 .catalog-items {
   display: flex;
   gap: 12px;

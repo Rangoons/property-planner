@@ -69,6 +69,18 @@ function bed(): Part[] {
   ];
 }
 
+/**
+ * A straight stair as solid steps, climbing from the front to the back.
+ * The top riser meets the floor above at the back edge, so there is one
+ * tread fewer than risers.
+ */
+export function stairParts(risers: number): Part[] {
+  const treads = Math.max(1, risers - 1);
+  return Array.from({ length: treads }, (_, i) =>
+    box([-0.5, 0.5], [-0.5 + i / treads, -0.5 + (i + 1) / treads], [0, (i + 1) / risers], 'wood'),
+  );
+}
+
 const MODELS: Record<string, Part[]> = {
   'furniture.sofa': seat(0.08),
   'furniture.armchair': seat(0.18),
@@ -95,6 +107,8 @@ const MODELS: Record<string, Part[]> = {
     ...legs(0.03, 0.93, 'wood', 0.02),
   ],
   'furniture.rug': [box([-0.5, 0.5], [-0.5, 0.5], [0, 1], 'color')],
+  // For a 9' ceiling; placed stairs draw their own steps (see stairParts).
+  'stairs.straight': stairParts(16),
 };
 
 /** A plain box the item's size, for anything without a model. */

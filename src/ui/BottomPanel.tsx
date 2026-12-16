@@ -1,6 +1,7 @@
 import { Fragment, useState, type ReactNode } from 'react';
-import { catalogCategory, openingCatalog, type OpeningEntry } from '../core/catalog';
-import type { ToolName } from '../core/editor';
+import { catalogCategory, catalogEntry, openingCatalog, type OpeningEntry } from '../core/catalog';
+import { STAIRS_NEED_LEVEL_ABOVE, type ToolName } from '../core/editor';
+import { STAIRS_ID } from '../core/stairs';
 import { FLOORS, PAINT, SIDING, type SwatchSet } from '../core/swatches';
 import { pickItem, selectTool, useEditorQuery } from '../store';
 import { ItemThumbnail } from './ItemThumbnail';
@@ -8,6 +9,7 @@ import { OpeningThumbnail } from './OpeningThumbnail';
 import { SwatchPicker } from './SwatchPicker';
 
 const FURNITURE = catalogCategory('furniture');
+const STAIRS = catalogEntry(STAIRS_ID)!;
 
 const OPENING_GROUPS: { label: string; entries: OpeningEntry[] }[] = [
   { label: 'Doors', entries: openingCatalog('door') },
@@ -59,6 +61,10 @@ export function BottomPanel() {
   const [category, setCategory] = useState<DecorateCategory>('paint');
   const activeTool = useEditorQuery((q) => q.activeTool());
   const placing = useEditorQuery((q) => q.itemPreview()?.catalogId ?? q.pickedOpening());
+  const canPlaceStairs = useEditorQuery((q) => q.canPlaceStairs());
+  // Shown after pressing Stairs on a level with nothing above it.
+  const [stairsHelp, setStairsHelp] = useState(false);
+  if (stairsHelp && canPlaceStairs) setStairsHelp(false);
 
   const switchMode = (next: Mode) => {
     setMode(next);
@@ -95,6 +101,32 @@ export function BottomPanel() {
               <span>{label}</span>
             </button>
           ))}
+        {mode === 'build' && <h3 className="catalog-category">Stairs</h3>}
+        {mode === 'build' && (
+          <button
+            type="button"
+            className={`catalog-item${placing === STAIRS.id ? ' active' : ''}`}
+            aria-pressed={placing === STAIRS.id}
+            title={canPlaceStairs ? 'Drag stairs into the house' : STAIRS_NEED_LEVEL_ABOVE}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.preventDefault();
+              if (canPlaceStairs) pickItem(STAIRS.id);
+              else setStairsHelp(true);
+            }}
+          >
+            <ItemThumbnail entry={STAIRS} />
+            <span>Stairs</span>
+          </button>
+        )}
+        {mode === 'build' && stairsHelp && (
+          <p className="catalog-message" role="status">
+            {STAIRS_NEED_LEVEL_ABOVE}{' '}
+            <button type="button" onClick={() => setStairsHelp(false)}>
+              OK
+            </button>
+          </p>
+        )}
         {mode === 'build' &&
           OPENING_GROUPS.map(({ label, entries }) => (
             <Fragment key={label}>
