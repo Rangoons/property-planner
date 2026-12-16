@@ -1,6 +1,6 @@
 // Swatch sets (SPEC.md §4.5): the named colors and materials the pickers
 // offer. Static catalog data, not user data: the project stores only swatch
-// ids. Paint, floors, siding and countertops live here; backsplash adds
+// ids. Paint, floors, siding, countertops and cabinet colors live here; backsplash adds
 // its own set in the same shape.
 
 import type { SwatchId } from './model';
@@ -282,7 +282,45 @@ export const COUNTERTOPS: SwatchSet = {
   ],
 };
 
-export const SWATCH_SETS: readonly SwatchSet[] = [PAINT, FLOORS, SIDING, COUNTERTOPS];
+/** Cabinet paint is semi-gloss; stained wood a little duller. */
+const cabinetPaint = (slug: string, name: string, color: string): Swatch => ({ id: `cab.${slug}`, name, color, roughness: 0.45 });
+const cabinetStain = (slug: string, name: string, color: string): Swatch => ({ id: `cab.${slug}`, name, color, roughness: 0.55 });
+
+/** Cabinet colors (SPEC.md §4.6): painted colors and wood stains. */
+export const CABINET_COLORS: SwatchSet = {
+  id: 'cab',
+  name: 'Cabinet colors',
+  groups: [
+    {
+      name: 'Painted',
+      swatches: [
+        cabinetPaint('white', 'White', '#f2efe8'),
+        cabinetPaint('cream', 'Cream', '#ebe2cd'),
+        cabinetPaint('greige', 'Greige', '#c9c1b3'),
+        cabinetPaint('light-gray', 'Light gray', '#c3c3be'),
+        cabinetPaint('sage', 'Sage', '#a3ae94'),
+        cabinetPaint('forest', 'Forest green', '#3f5446'),
+        cabinetPaint('slate-blue', 'Slate blue', '#6f8494'),
+        cabinetPaint('navy', 'Navy', '#2f3c4f'),
+        cabinetPaint('charcoal', 'Charcoal', '#434547'),
+        cabinetPaint('black', 'Black', '#262626'),
+      ],
+    },
+    {
+      name: 'Wood stains',
+      swatches: [
+        cabinetStain('natural-maple', 'Natural maple', '#dcb98a'),
+        cabinetStain('white-oak', 'White oak', '#c9ab84'),
+        cabinetStain('honey-oak', 'Honey oak', '#c08a4f'),
+        cabinetStain('cherry', 'Cherry', '#8e4a33'),
+        cabinetStain('walnut', 'Walnut', '#6a4630'),
+        cabinetStain('espresso', 'Espresso', '#3b2a22'),
+      ],
+    },
+  ],
+};
+
+export const SWATCH_SETS: readonly SwatchSet[] = [PAINT, FLOORS, SIDING, COUNTERTOPS, CABINET_COLORS];
 
 /** Countertops whose run has no material chosen show this. */
 export const DEFAULT_COUNTERTOP: SwatchId = 'countertop.white-quartz';

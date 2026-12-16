@@ -53,6 +53,7 @@ import {
   type ItemPlacement,
   type ItemView,
 } from './items';
+import { cabinetLook, isCabinet, kitchenLook, matchingKitchen, withKitchenLook, withOwnLook, type CabinetLook, type CabinetLookView } from './cabinetLooks';
 import { cabinetRuns, countertops, runOf, RUN_OPTIONS, type CabinetRun, type Countertop } from './runs';
 import {
   floorHoles,
@@ -327,6 +328,14 @@ export type Command =
   /** Gives the whole run of the item a countertop swatch. */
   | { type: 'setRunCountertop'; itemId: Id; countertop: SwatchId }
   /** Sets the seating overhang of the item's run, used when the run is an island; 0 for none. */
+  /**
+   * Sets cabinet door style, color or hardware: for the whole kitchen (the
+   * cabinet's level) by default, where every cabinet without its own setting
+   * takes it, or as the cabinet's own setting with `justThisCabinet`.
+   */
+  | { type: 'setCabinetLook'; itemId: Id; look: Partial<CabinetLook>; justThisCabinet?: boolean }
+  /** Removes a cabinet's own settings so it matches the kitchen again. */
+  | { type: 'matchKitchen'; itemId: Id }
   | { type: 'setRunSeating'; itemId: Id; inches: number }
   /** A door, window or opening from the catalog, at an exact spot on a wall (the tool snaps before sending this). */
   | { type: 'placeOpening'; levelId: Id; style: string; wallId: Id; offset: number; openingId?: Id }
@@ -442,6 +451,14 @@ export interface Queries {
   cabinetRuns(levelId?: Id): CabinetRun[];
   /** The countertops over the base cabinets of a level (the current level by default). */
   countertops(levelId?: Id): Countertop[];
+  /** A cabinet's door style, color and hardware, with the choices it has its own setting for; null if it isn't a cabinet on the active plan. */
+  cabinetLook(itemId: Id): CabinetLookView | null;
+  /**
+   * The kitchen-wide cabinet look of a level (the current level by default),
+   * which cabinets without their own setting show. Its hardware finish is
+   * the kitchen's, e.g. for faucets.
+   */
+  kitchenLook(levelId?: Id): ReturnType<typeof kitchenLook>;
   /** The doors, windows and openings on a level (the current level by default), with one being dragged shown where it is now. */
   openings(levelId?: Id): OpeningView[];
   /** The opening being placed from the catalog, where it would land, or null when it is off any wall. */
@@ -700,10 +717,18 @@ export function createEditor(options: EditorOptions = {}): Editor {
       if (!placing?.landing) return null;
       const { catalogId, landing } = placing;
       const entry = catalogEntry(catalogId);
-      return itemView({ id: '', catalogId, ...landing, options: entry ? defaultOptions(entry) : {} }, riseOf(query.currentLevel().id));
+      const item = { id: '', catalogId, ...landing, options: entry ? defaultOptions(entry) : {} };
+      const view = itemView(item, riseOf(query.currentLevel().id));
+      return view && isCabinet(catalogId) ? { ...view, cabinetLook: cabinetLook(query.currentLevel(), item) } : view;
     },
     cabinetRuns: (levelId) => cabinetRuns(withMoving(levelById(levelId))),
     countertops: (levelId) => countertops(withMoving(levelById(levelId))),
+    cabinetLook: (itemId) => {
+      const level = activeLevels(state.project).find((l) => l.items.some((i) => i.id === itemId));
+      const item = level?.items.find((i) => i.id === itemId);
+      return level && item && isCabinet(item.catalogId) ? cabinetLook(level, item) : null;
+    },
+    kitchenLook: (levelId) => kitchenLook(levelById(levelId)),
     openings: (levelId) => {
       const level = levelById(levelId);
       if (!movingOpening) return openingViews(level);
@@ -1294,6 +1319,20 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
       if (swatchSetOf(command.countertop)?.id !== 'countertop') return state;
       return withProject(setRunOption(project, command.itemId, RUN_OPTIONS.countertop, command.countertop));
     }
+    case 'setCabinetLook': {
+      const { itemId, look } = command;
+      const level = activeLevels(project).find((l) => l.items.some((i) => i.id === itemId && isCabinet(i.catalogId)));
+      if (!level) return state;
+      if (command.justThisCabinet) return withProject(editItemIfChanged(project, itemId, (item) => withOwnLook(item, look)));
+      return withProject(
+        editLevel(project, level.id, (l) => {
+          const kitchen = withKitchenLook(l.kitchen, look);
+          return kitchen === l.kitchen ? l : { ...l, kitchen };
+        }),
+      );
+    }
+    case 'matchKitchen':
+      return withProject(editItemIfChanged(project, command.itemId, matchingKitchen));
     case 'setRunSeating': {
       const inches = Math.round(command.inches);
       if (!Number.isFinite(inches) || inches < 0) return state;
@@ -1699,6 +1738,13 @@ function editItem(project: Project, itemId: Id, edit: (item: Item) => Item): Pro
   const level = activeLevels(project).find((l) => l.items.some((i) => i.id === itemId));
   if (!level) return project;
   return editItems(project, level.id, (items) => items.map((i) => (i.id === itemId ? edit(i) : i)));
+}
+
+/** Like editItem, but returns the same project when the edit leaves the item as it was. */
+function editItemIfChanged(project: Project, itemId: Id, edit: (item: Item) => Item): Project {
+  const item = activeLevels(project).flatMap((l) => l.items).find((i) => i.id === itemId);
+  if (!item || edit(item) === item) return project;
+  return editItem(project, itemId, edit);
 }
 
 /**

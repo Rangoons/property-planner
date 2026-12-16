@@ -2,7 +2,14 @@ import { useEffect, useState } from 'react';
 import { OPENING_CATALOG } from '../core/catalog';
 import type { SelectionView, SizeField, StairsView } from '../core/editor';
 import type { StairDirection } from '../core/stairs';
-import { COUNTERTOPS } from '../core/swatches';
+import {
+  DOOR_STYLES,
+  HARDWARE_FINISHES,
+  HARDWARE_STYLES,
+  type CabinetLook,
+  type CabinetLookChoice,
+} from '../core/cabinetLooks';
+import { CABINET_COLORS, COUNTERTOPS } from '../core/swatches';
 import { formatLength } from '../core/units';
 import { cancelSize, commitSize, dispatch, rotate, selectTool, typeSize, useEditorQuery } from '../store';
 
@@ -82,6 +89,7 @@ export function SidePanel() {
               </select>
             </label>
           )}
+          <CabinetChoices key={selection.id} itemId={selection.id} />
           <RunChoices itemId={selection.id} />
           <div className="side-panel-row">
             <button type="button" title="Rotate (R)" onClick={() => rotate(ROTATE_STEP)}>
@@ -104,6 +112,64 @@ export function SidePanel() {
         Delete
       </button>
     </aside>
+  );
+}
+
+/**
+ * The selected cabinet's door style, color and hardware. A change goes to
+ * the whole kitchen unless "Just this cabinet" is ticked; "Match kitchen"
+ * drops the cabinet's own settings.
+ */
+function CabinetChoices({ itemId }: { itemId: string }) {
+  const look = useEditorQuery((q) => q.cabinetLook(itemId), [itemId]);
+  const isUpper = useEditorQuery((q) => q.items().find((i) => i.itemId === itemId)?.catalogId === 'cabinet.upper', [itemId]);
+  const [justThisCabinet, setJustThisCabinet] = useState(false);
+  if (!look) return null;
+  const choose = (choice: Partial<CabinetLook>) => dispatch({ type: 'setCabinetLook', itemId, look: choice, justThisCabinet });
+  const own = (choice: CabinetLookChoice) => (look.own.includes(choice) ? ' (this cabinet)' : '');
+  const chips = <K extends CabinetLookChoice>(
+    choice: K,
+    label: string,
+    options: readonly { id: CabinetLook[K]; name: string; color?: string }[],
+  ) => (
+    <section className="side-panel-swatches" aria-label={label}>
+      <span>
+        {label}
+        {own(choice)}
+      </span>
+      <div className="side-panel-swatch-grid">
+        {options.map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            className={`swatch${look[choice] === option.id ? ' active' : ''}`}
+            aria-pressed={look[choice] === option.id}
+            title={option.name}
+            onClick={() => choose({ [choice]: option.id } as Partial<CabinetLook>)}
+          >
+            {option.color && <span className="swatch-chip" style={{ backgroundColor: option.color }} />}
+            <span className="swatch-name">{option.name}</span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+  return (
+    <>
+      <label className="side-panel-check">
+        <input type="checkbox" checked={justThisCabinet} onChange={(e) => setJustThisCabinet(e.target.checked)} />
+        <span>Just this cabinet</span>
+      </label>
+      {chips('doorStyle', 'Door style', DOOR_STYLES.filter((s) => isUpper || !s.uppersOnly))}
+      {chips('color', 'Cabinet color', CABINET_COLORS.groups.flatMap((g) => g.swatches))}
+      {chips('hardware', 'Hardware', HARDWARE_STYLES)}
+      {chips('hardwareFinish', 'Hardware finish', HARDWARE_FINISHES)}
+      {look.own.length > 0 && (
+        <button type="button" onClick={() => dispatch({ type: 'matchKitchen', itemId })}>
+          Match kitchen
+        </button>
+      )}
+    </>
   );
 }
 
