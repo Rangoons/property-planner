@@ -16,6 +16,15 @@ import {
 } from './setup';
 import { formatLength, snapToGrid } from './units';
 import { roomLabels, syncRooms, type RoomLabel } from './rooms';
+import {
+  areaSummary,
+  canDeletePlan,
+  deletePlan,
+  duplicatePlan,
+  nextPlanId,
+  switchPlan,
+  type AreaSummary,
+} from './plans';
 import { addRectangleWalls, wallSolids, type WallSolid } from './walls';
 
 /** A pointer action from the shell, already turned into plan coordinates (feet). */
@@ -42,6 +51,14 @@ export interface RoomToolPreview {
 /** Every change to the project goes through a command. */
 export type Command =
   | { type: 'renamePlan'; planId: Id; name: string }
+  /** Adds a complete copy of a plan, such as "Today copy", and switches to it. */
+  | { type: 'duplicatePlan'; planId: Id }
+  /** Deletes a plan (the shell confirms first). The last remaining plan stays. */
+  | { type: 'deletePlan'; planId: Id }
+  /** Shows another plan. Not recorded for undo; the camera stays put. */
+  | { type: 'switchPlan'; planId: Id }
+  /** Shows the next plan in the list, wrapping around to the first. */
+  | { type: 'switchToNextPlan' }
   /** Four walls around a rectangle; `from` and `to` are opposite corners on the wall centerlines. */
   | { type: 'addRoom'; levelId: Id; from: Vec2; to: Vec2 }
   /** Runs the property setup again, to replace or realign the image. */
@@ -80,6 +97,8 @@ export interface Queries {
   project(): Readonly<Project>;
   plans(): readonly Plan[];
   activePlan(): Readonly<Plan>;
+  /** False when only one plan is left. */
+  canDeletePlan(): boolean;
   levels(): readonly Level[];
   groundLevel(): Readonly<Level>;
   /** The property setup, or null when it is closed. */
@@ -92,6 +111,8 @@ export interface Queries {
   wallSolids(levelId?: Id): WallSolid[];
   /** Name and area labels for the rooms of a level (the ground level by default). */
   roomLabels(levelId?: Id): RoomLabel[];
+  /** Room area per level of the active plan, compared with another plan when given. */
+  areaSummary(comparePlanId?: Id): AreaSummary;
   canUndo(): boolean;
   canRedo(): boolean;
 }
@@ -144,10 +165,13 @@ export function createEditor(options: EditorOptions = {}): Editor {
   let past: Project[] = [];
   let future: Project[] = [];
 
-  /** Takes the next state, recording project changes for undo. Returns whether anything changed. */
-  const commit = (next: State): boolean => {
+  /**
+   * Takes the next state, recording project changes for undo unless
+   * `record` is false. Returns whether anything changed.
+   */
+  const commit = (next: State, record = true): boolean => {
     if (next.project === state.project && next.setup === state.setup) return false;
-    if (next.project !== state.project) {
+    if (record && next.project !== state.project) {
       past = [...past.slice(-(HISTORY_LIMIT - 1)), state.project];
       future = [];
     }
@@ -155,7 +179,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     return true;
   };
 
-  const run = (command: Command): boolean => commit(applyCommand(state, command, newId));
+  const run = (command: Command): boolean => commit(applyCommand(state, command, newId), isRecorded(command));
 
   const activePlan = (): Plan => {
     const plan = state.project.plans.find((p) => p.id === state.project.activePlanId);
@@ -174,6 +198,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     project: () => state.project,
     plans: () => state.project.plans,
     activePlan,
+    canDeletePlan: () => canDeletePlan(state.project),
     levels: () => activePlan().levels,
     groundLevel: () => {
       const plan = activePlan();
@@ -208,6 +233,11 @@ export function createEditor(options: EditorOptions = {}): Editor {
     roomToolPreview: () => (drag ? roomPreview(drag.from, drag.to) : null),
     wallSolids: (levelId) => wallSolids(levelById(levelId)),
     roomLabels: (levelId) => roomLabels(levelById(levelId)),
+    areaSummary: (comparePlanId) =>
+      areaSummary(
+        activePlan(),
+        state.project.plans.find((p) => p.id === comparePlanId),
+      ),
     canUndo: () => past.length > 0,
     canRedo: () => future.length > 0,
   };
@@ -277,6 +307,14 @@ export function createEditor(options: EditorOptions = {}): Editor {
   };
 }
 
+/**
+ * Switching plans only changes what is shown, so undo skips it. Undo and
+ * redo restore the plan that was showing when the change was made.
+ */
+function isRecorded(command: Command): boolean {
+  return command.type !== 'switchPlan' && command.type !== 'switchToNextPlan';
+}
+
 /** Returns the next state, or the same object when nothing changes. */
 function applyCommand(state: State, command: Command, newId: IdGenerator): State {
   const { project, setup } = state;
@@ -290,6 +328,14 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
         plans: project.plans.map((p) => (p.id === command.planId ? { ...p, name } : p)),
       });
     }
+    case 'duplicatePlan':
+      return withProject(duplicatePlan(project, command.planId, newId));
+    case 'deletePlan':
+      return withProject(deletePlan(project, command.planId));
+    case 'switchPlan':
+      return withProject(switchPlan(project, command.planId));
+    case 'switchToNextPlan':
+      return withProject(switchPlan(project, nextPlanId(project)));
     case 'addRoom': {
       const { from, to } = command;
       const tooSmall = (a: number, b: number) => Math.abs(b - a) <= DEFAULT_WALL_THICKNESS;
@@ -352,12 +398,16 @@ function roomPreview(from: Vec2, to: Vec2): RoomToolPreview {
   return { from, to, width, length, label: `${formatLength(width)} × ${formatLength(length)}` };
 }
 
-/** Changes a level's walls, then finds its rooms again. */
+/**
+ * Changes a level of the active plan, then finds its rooms again. Plans
+ * share level ids with the plans they were copied from, so only the active
+ * plan is touched.
+ */
 function editWalls(project: Project, levelId: Id, newId: IdGenerator, edit: (level: Level) => Level): Project {
   return {
     ...project,
     plans: project.plans.map((plan) => {
-      if (!plan.levels.some((l) => l.id === levelId)) return plan;
+      if (plan.id !== project.activePlanId || !plan.levels.some((l) => l.id === levelId)) return plan;
       const otherRoomNames = plan.levels.filter((l) => l.id !== levelId).flatMap((l) => l.rooms.map((r) => r.name));
       return {
         ...plan,
