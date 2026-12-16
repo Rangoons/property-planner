@@ -1,0 +1,35 @@
+import { nanoid } from 'nanoid';
+import { SCHEMA_VERSION, type Id, type Level, type Plan, type Project } from './model';
+
+export type IdGenerator = () => Id;
+
+export const DEFAULT_CEILING_HEIGHT = 9;
+export const DEFAULT_FLOOR_THICKNESS = 1;
+
+export function newProject(newId: IdGenerator = nanoid): Project {
+  const ground: Level = {
+    id: newId(),
+    name: 'Main floor',
+    ceilingHeight: DEFAULT_CEILING_HEIGHT,
+    floorThickness: DEFAULT_FLOOR_THICKNESS,
+    corners: [],
+    walls: [],
+    rooms: [],
+    openings: [],
+    items: [],
+  };
+  const plan: Plan = {
+    id: newId(),
+    name: 'Today',
+    levels: [ground],
+    groundLevelId: ground.id,
+  };
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    id: newId(),
+    name: 'My property',
+    site: { imageId: null, feetPerPixel: 1, rotationDeg: 0, offset: { x: 0, y: 0 } },
+    plans: [plan],
+    activePlanId: plan.id,
+  };
+}

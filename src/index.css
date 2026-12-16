@@ -1,0 +1,27 @@
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  font-family: system-ui, -apple-system, sans-serif;
+  background: #dfe6ea;
+}
+
+.app {
+  position: relative;
+  height: 100%;
+}
+
+.top-bar {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 1;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 0.85);
+  font-size: 14px;
+}

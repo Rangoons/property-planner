@@ -6,3 +6,5 @@ dist/
 # Personal data: project exports and property images never go in the repo
 *.homeplan
 private/
+test-results/
+playwright-report/
