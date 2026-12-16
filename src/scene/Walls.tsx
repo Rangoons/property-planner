@@ -78,25 +78,28 @@ export function Walls() {
       {shown.map((wall) => {
         const selected = selection?.kind === 'wall' && selection.id === wall.wallId;
         const color = moving.has(wall.wallId) ? MOVING_COLOR : selected ? SELECTED_COLOR : WALL_COLOR;
-        return (
+        const handlers = dragHandlers(wall.wallId, selected);
+        // The box's local +z points to the right of start→end on the plan.
+        const onClick = pickOnClick((e) => ({
+          kind: 'wall',
+          wallId: wall.wallId,
+          face: (e.face?.normal.z ?? 0) > 0 ? 'right' : 'left',
+        }));
+        // One box per piece: the wall is split around its doors and windows.
+        return wall.boxes.map((box, i) => (
           <mesh
-            key={wall.wallId}
-            position={toScene(wall.center, wall.height / 2)}
+            key={`${wall.wallId}-${i}`}
+            position={toScene(box.center, box.bottom + box.height / 2)}
             rotation={[0, sceneYaw(wall.angle), 0]}
             castShadow
             receiveShadow
-            {...dragHandlers(wall.wallId, selected)}
-            // The box's local +z points to the right of start→end on the plan.
-            onClick={pickOnClick((e) => ({
-              kind: 'wall',
-              wallId: wall.wallId,
-              face: (e.face?.normal.z ?? 0) > 0 ? 'right' : 'left',
-            }))}
+            {...handlers}
+            onClick={onClick}
           >
-            <boxGeometry args={[wall.length, wall.height, wall.thickness]} />
+            <boxGeometry args={[box.length, box.height, wall.thickness]} />
             <meshStandardMaterial color={color} roughness={0.9} />
           </mesh>
-        );
+        ));
       })}
     </group>
   );

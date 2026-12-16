@@ -520,6 +520,14 @@ button.primary {
   gap: 4px 8px;
 }
 
+.side-panel-field select {
+  font: inherit;
+  min-width: 0;
+  padding: 4px 2px;
+  border: 1px solid #c9d1d7;
+  border-radius: 6px;
+}
+
 .side-panel-size-input {
   font: inherit;
   min-width: 0;
