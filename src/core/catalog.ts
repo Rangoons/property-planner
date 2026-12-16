@@ -1,9 +1,9 @@
 // The catalog (SPEC.md §6): everything that can be placed as an item.
-// Static typed data, not user data. Furniture, kitchen cabinets and stairs
-// so far; appliances add their own category and entries here.
+// Static typed data, not user data: furniture, kitchen cabinets, sinks,
+// appliances and stairs.
 
 /** The Decorate and Build tab groupings that items are picked from. */
-export type CatalogCategory = 'furniture' | 'kitchen' | 'stairs';
+export type CatalogCategory = 'furniture' | 'kitchen' | 'appliance' | 'stairs';
 
 /** One choice for an option, such as a fabric or wood finish. */
 export interface OptionChoice {
@@ -50,6 +50,24 @@ export interface CatalogEntry {
   heights?: readonly number[];
   /** Whether pulling the item flush against a wall also turns its back to the wall. */
   backToWall?: boolean;
+  /**
+   * Whether the item is built into a cabinet that takes the kitchen's
+   * cabinet look, such as a cooktop on a base cabinet. Cabinets themselves
+   * (`cabinet.*`) always are.
+   */
+  cabinetBody?: boolean;
+  /** Set for sinks: they drop into a sink base rather than standing on their own (see sinks.ts). */
+  sink?: SinkShape;
+}
+
+/** A sink's basins and the hole it needs in the countertop, in feet. */
+export interface SinkShape {
+  basins: 1 | 2;
+  /** The cutout, across the cabinet's front and front to back. */
+  width: number;
+  depth: number;
+  /** How deep the basins go below the countertop. */
+  basinDepth: number;
 }
 
 /** How an item takes part in a run (SPEC.md §4.6). */
@@ -135,6 +153,55 @@ const cabinet = (
   ...more,
 });
 
+// Appliances (SPEC.md §4.6): they sit in runs like cabinets, at fixed standard sizes.
+
+const FINISHES: readonly OptionChoice[] = [
+  { id: 'finish.stainless', name: 'Stainless', color: '#c4c6c7' },
+  { id: 'finish.black', name: 'Black', color: '#262626' },
+  { id: 'finish.white', name: 'White', color: '#f1f0ec' },
+];
+
+/** The id of an appliance's finish option. */
+export const APPLIANCE_FINISH = 'finish';
+const finish: CatalogOption = { id: APPLIANCE_FINISH, name: 'Finish', choices: FINISHES, default: 'finish.stainless' };
+
+/** Range hoods and over-the-range microwaves hang with their bottom 30" above the cooking surface. */
+export const OVER_RANGE_ELEVATION = inches(66);
+
+const appliance = (
+  id: string,
+  name: string,
+  [width, depth, height]: [number, number, number],
+  run: RunRole,
+  more: Partial<CatalogEntry> = {},
+): CatalogEntry => ({
+  id: `appliance.${id}`,
+  name,
+  category: 'appliance',
+  footprint: 'rectangle',
+  defaultSize: { width: inches(width), depth: inches(depth), height: inches(height) },
+  snapsToWalls: true,
+  backToWall: true,
+  options: [finish],
+  run,
+  ...more,
+});
+
+const STOPS_COUNTERTOP: RunRole = { band: 'floor', countertop: false };
+const UNDER_COUNTERTOP: RunRole = { band: 'floor', countertop: true };
+const HANGS: RunRole = { band: 'wall', countertop: false };
+
+const sink = (id: string, name: string, basins: 1 | 2, width: number, depth: number): CatalogEntry => ({
+  id: `sink.${id}`,
+  name,
+  category: 'kitchen',
+  footprint: 'rectangle',
+  defaultSize: { width: inches(width), depth: inches(depth), height: inches(9) },
+  snapsToWalls: false,
+  options: [],
+  sink: { basins, width: inches(width), depth: inches(depth), basinDepth: inches(9) },
+});
+
 export const CATALOG: readonly CatalogEntry[] = [
   furniture('sofa', 'Sofa', [7, 3, 2.75], [fabric, wood]),
   furniture('armchair', 'Armchair', [3, 3, 2.75], [fabric, wood]),
@@ -164,6 +231,15 @@ export const CATALOG: readonly CatalogEntry[] = [
     heights: TALL_CABINET_HEIGHTS,
     run: { band: 'floor', countertop: false },
   }),
+  sink('single', 'Single sink', 1, 30, 18),
+  sink('double', 'Double sink', 2, 33, 19),
+  appliance('refrigerator', 'Refrigerator', [36, 30, 70], STOPS_COUNTERTOP),
+  appliance('range', 'Range', [30, 25, 36], STOPS_COUNTERTOP),
+  appliance('cooktop', 'Cooktop', [30, 24, 34.5], UNDER_COUNTERTOP, { cabinetBody: true }),
+  appliance('wall-oven', 'Wall oven', [30, 24, 84], STOPS_COUNTERTOP, { cabinetBody: true, heights: TALL_CABINET_HEIGHTS }),
+  appliance('dishwasher', 'Dishwasher', [24, 24, 34.5], UNDER_COUNTERTOP),
+  appliance('microwave', 'Microwave', [30, 15, 17], HANGS, { elevation: OVER_RANGE_ELEVATION }),
+  appliance('range-hood', 'Range hood', [30, 20, 36], HANGS, { elevation: OVER_RANGE_ELEVATION }),
   // A straight run. Its depth (the run) and height (the rise) come from the
   // level heights (see stairs.ts); these are for a 9' ceiling and 1' floor.
   {

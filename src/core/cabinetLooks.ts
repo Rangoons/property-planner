@@ -3,6 +3,7 @@
 // gives one cabinet its own door style, color, hardware or finish, kept on
 // the item's options, and "match kitchen" removes them again.
 
+import { catalogEntry } from './catalog';
 import type { Item, KitchenLook, Level, SwatchId } from './model';
 import { swatchSetOf } from './swatches';
 
@@ -66,8 +67,8 @@ export const DEFAULT_CABINET_LOOK: CabinetLook = {
   hardwareFinish: 'nickel',
 };
 
-/** Whether a catalog item is a cabinet, which takes a look. */
-export const isCabinet = (catalogId: string) => catalogId.startsWith('cabinet.');
+/** Whether a catalog item is a cabinet, or built into one (a cooktop's base, a wall oven's surround), which takes a look. */
+export const isCabinet = (catalogId: string) => catalogId.startsWith('cabinet.') || catalogEntry(catalogId)?.cabinetBody === true;
 const isUpper = (catalogId: string) => catalogId === 'cabinet.upper';
 
 /** Whether `value` is something `choice` can be set to, on the given cabinet (or kitchen-wide without one). */
