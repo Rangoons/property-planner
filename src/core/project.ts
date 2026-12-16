@@ -28,7 +28,7 @@ export function newProject(newId: IdGenerator = nanoid): Project {
     schemaVersion: SCHEMA_VERSION,
     id: newId(),
     name: 'My property',
-    site: { imageId: null, feetPerPixel: 1, rotationDeg: 0, offset: { x: 0, y: 0 } },
+    site: { imageId: null, imageSize: null, feetPerPixel: 1, rotationDeg: 0, offset: { x: 0, y: 0 } },
     plans: [plan],
     activePlanId: plan.id,
   };

@@ -1,0 +1,40 @@
+import { useEffect, useState } from 'react';
+import { SRGBColorSpace, TextureLoader, type Texture } from 'three';
+import { useEditorQuery, useImageUrl } from '../store';
+import { toThree, toThreeYaw } from './coords';
+
+const GRASS = '#7f9a5c';
+const GRASS_SIZE = 20000; // ft, far past the camera's reach
+
+/** Plain grass, with the satellite image laid on it once the setup is done. */
+export function Ground() {
+  const image = useEditorQuery((q) => q.groundImage());
+  const url = useImageUrl(image?.imageId ?? null);
+  const [texture, setTexture] = useState<Texture | null>(null);
+
+  useEffect(() => {
+    setTexture(null);
+    if (!url) return;
+    const loaded = new TextureLoader().load(url, () => setTexture(loaded));
+    loaded.colorSpace = SRGBColorSpace;
+    loaded.anisotropy = 8;
+    return () => loaded.dispose();
+  }, [url]);
+
+  return (
+    <>
+      <mesh rotation-x={-Math.PI / 2} position={[0, -0.2, 0]}>
+        <planeGeometry args={[GRASS_SIZE, GRASS_SIZE]} />
+        <meshStandardMaterial color={GRASS} roughness={1} polygonOffset polygonOffsetFactor={2} polygonOffsetUnits={2} />
+      </mesh>
+      {image && texture && (
+        <group position={toThree(image.center, -0.1)} rotation-y={toThreeYaw(image.rotationDeg)}>
+          <mesh rotation-x={-Math.PI / 2}>
+            <planeGeometry args={[image.widthFeet, image.heightFeet]} />
+            <meshBasicMaterial map={texture} toneMapped={false} polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
+          </mesh>
+        </group>
+      )}
+    </>
+  );
+}

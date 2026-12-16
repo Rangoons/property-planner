@@ -1,6 +1,7 @@
 import { Grid, OrbitControls } from '@react-three/drei';
 import { Canvas } from '@react-three/fiber';
 import { SRGBColorSpace } from 'three';
+import { Ground } from './Ground';
 
 // One scene unit is one foot, matching the editor core.
 export function Scene() {
@@ -15,6 +16,7 @@ export function Scene() {
       <color attach="background" args={['#dfe6ea']} />
       <hemisphereLight args={['#ffffff', '#b9c2b0', 1]} />
       <directionalLight position={[50, 80, 30]} intensity={1.5} />
+      <Ground />
       <Grid
         infiniteGrid
         cellSize={1}
