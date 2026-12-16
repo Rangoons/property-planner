@@ -149,8 +149,8 @@ button {
   background: rgb(255 255 255 / 0.8);
 }
 
-/* View buttons: one group, bottom right. Wall-mode buttons join it later
-   as another .view-button-row. */
+/* View buttons: one group, bottom right. The camera buttons and the
+   wall-mode buttons are each a .view-button-row. */
 .view-buttons {
   position: absolute;
   right: 12px;
