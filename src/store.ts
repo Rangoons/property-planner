@@ -2,7 +2,17 @@ import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 import type { Command, Editor, Queries, ToolEvent, ToolName } from './core/editor';
 import type { Id } from './core/model';
+import { exportStatus, type ExportStatus } from './core/exportReminder';
 import { openEditor, startAutosave } from './core/persistence';
+import {
+  exportProjectFile,
+  FILE_EXTENSION,
+  importProjectFile,
+  ProjectFileError,
+  readProjectFile,
+  type ImageCodec,
+  type ProjectFile,
+} from './core/projectFile';
 import { createMemoryStorage, type ProjectStorage } from './core/storage';
 import { createIndexedDbStorage, requestPersistentStorage } from './storage/indexedDb';
 
@@ -32,6 +42,8 @@ export async function startEditor(): Promise<void> {
   });
   editor = opened.editor;
   if (!opened.restored) void requestPersistentStorage().catch(() => {});
+  // The export reminder's week starts on first run.
+  if (readSnooze() === undefined) dismissExportReminder();
 
   editor.subscribe(() => useEditorStore.setState((s) => ({ version: s.version + 1 })));
 
@@ -124,4 +136,89 @@ export function useImageUrl(imageId: Id | null): string | null {
     };
   }, [imageId]);
   return url;
+}
+
+/** Images go into a project file as data URLs. */
+const blobCodec: ImageCodec<Blob> = {
+  encode: (blob) =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    }),
+  decode: async (dataUrl) => {
+    const match = /^data:([^;,]*);base64,(.*)$/s.exec(dataUrl);
+    if (!match) throw new Error('Not a base64 data URL');
+    const bytes = Uint8Array.from(atob(match[2] ?? ''), (c) => c.charCodeAt(0));
+    return new Blob([bytes], { type: match[1] ?? '' });
+  },
+};
+
+/** Downloads the whole project as a `.homeplan` file. */
+export async function exportProject(): Promise<void> {
+  const text = await exportProjectFile(editor, storage, blobCodec, new Date());
+  const name = editor.query.project().name.replace(/[^\w\- ]+/g, '').trim() || 'project';
+  const date = new Date().toISOString().slice(0, 10);
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${name} ${date}${FILE_EXTENSION}`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * Reads a `.homeplan` file, ready to import. Rejects with a message for the
+ * user when the file can't be opened; nothing is changed until importProject.
+ */
+export async function readImportFile(file: File): Promise<ProjectFile<Blob>> {
+  try {
+    return await readProjectFile(await file.text(), blobCodec);
+  } catch (error) {
+    if (error instanceof ProjectFileError) throw error;
+    console.error('Could not read project file', error);
+    throw new ProjectFileError('This file could not be opened.');
+  }
+}
+
+/** Replaces the current project with one read from a file. */
+export async function importProject(file: ProjectFile<Blob>): Promise<void> {
+  uploadedImageIds.clear();
+  await importProjectFile(editor, storage, file);
+}
+
+// When the export reminder was last dismissed (or the app first ran). View
+// state, kept on this device only.
+const SNOOZE_KEY = 'property-planner.exportReminderSnoozedAt';
+
+function readSnooze(): string | undefined {
+  try {
+    return localStorage.getItem(SNOOZE_KEY) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeSnooze(at: string): void {
+  try {
+    localStorage.setItem(SNOOZE_KEY, at);
+  } catch {
+    // Without localStorage the reminder simply comes back next time.
+  }
+}
+
+const useSnoozeStore = create<{ snoozedAt: string | undefined }>(() => ({ snoozedAt: readSnooze() }));
+
+/** The menu's "Last exported" line and whether the reminder is due. */
+export function useExportStatus(): ExportStatus {
+  const snoozedAt = useSnoozeStore((state) => state.snoozedAt);
+  return useEditorQuery((q) => exportStatus(q.project(), new Date(), snoozedAt), [snoozedAt]);
+}
+
+/** Hides the export reminder for another week. */
+export function dismissExportReminder(): void {
+  const now = new Date().toISOString();
+  writeSnooze(now);
+  useSnoozeStore.setState({ snoozedAt: now });
 }
