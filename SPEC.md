@@ -261,9 +261,13 @@ Notes:
 
 - **TypeScript** in strict mode, **React** and **Vite**
 - **Three.js** through **@react-three/fiber** and **@react-three/drei**
-- **Zustand** with **Immer** for state. Undo and redo come from Immer patches or a history add-on such as zundo.
-- **IndexedDB** through a small wrapper library (idb or Dexie)
-- **Vitest** for unit tests on the logic that doesn't touch the screen: parsing typed sizes, finding rooms, moving walls, cabinet runs and file migrations
+- **An editor core inside a thin shell.** All domain logic lives in a framework-free TypeScript editor core with no React, Three.js, DOM or IndexedDB. Tool events, typed values and commands go in. Queries describing what to draw and show come out, along with export and import. The React and Three.js shell only turns pointer input into tool events (by raycasting) and draws the query output.
+- **Zustand** bridges the core to React. **Undo and redo live in the core** (Immer patches or snapshots), so they can be tested.
+- **IndexedDB** through a small wrapper library (idb or Dexie), behind a storage interface that has an in-memory version for tests
+- **Two test seams:**
+  - **Vitest** against the editor core, driven like a user session. This covers all behavior.
+  - One **Playwright** smoke test against the production build served under the GitHub Pages path. It checks that the app loads, the 3D canvas appears and the console has no errors.
+  - Typecheck, unit tests and the smoke test run in CI, and deploys happen only when they pass. How things look and feel is checked by hand.
 - **Geometry:** walls are boxes split around doors and windows, so no boolean mesh operations are needed. Cabinets and countertops are built from boxes too.
 - Everything runs in the browser, and the build is a static site.
 
