@@ -156,3 +156,22 @@ export function roomLabels(level: Level): RoomLabel[] {
     };
   });
 }
+
+/**
+ * The walls to cut away when the camera looks along `facing` (a direction on
+ * the plan): each wall that sits on the camera's side of a room it borders.
+ */
+export function cutawayWalls(level: Level, facing: Vec2): Id[] {
+  const cut = new Set<Id>();
+  for (const { face } of roomFaces(level)) {
+    face.outline.forEach(({ point }, i) => {
+      const next = face.outline[(i + 1) % face.outline.length]!.point;
+      // The room is on the left of each edge, so the right is outside it.
+      const outside = { x: next.y - point.y, y: point.x - next.x };
+      // The camera is behind where it faces, so walls facing back at it are cut.
+      const towardCamera = -(outside.x * facing.x + outside.y * facing.y) / Math.hypot(outside.x, outside.y);
+      if (towardCamera > EPSILON) cut.add(face.wallIds[i]!);
+    });
+  }
+  return level.walls.filter((wall) => cut.has(wall.id)).map((wall) => wall.id);
+}

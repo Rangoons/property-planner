@@ -15,7 +15,7 @@ import {
   type SetupStep,
 } from './setup';
 import { formatLength, snapToGrid } from './units';
-import { roomLabels, syncRooms, type RoomLabel } from './rooms';
+import { cutawayWalls, roomLabels, syncRooms, type RoomLabel } from './rooms';
 import { addRectangleWalls, addWall, snapWallPoint, wallSolids, type WallSolid } from './walls';
 
 /** A pointer action from the shell, already turned into plan coordinates (feet). */
@@ -106,6 +106,12 @@ export interface Queries {
   wallSolids(levelId?: Id): WallSolid[];
   /** Name and area labels for the rooms of a level (the ground level by default). */
   roomLabels(levelId?: Id): RoomLabel[];
+  /**
+   * The walls of a level (the ground level by default) that cutaway mode
+   * drops to stubs when the camera looks along `facing`: those on the
+   * camera's side of a room they border.
+   */
+  cutawayWalls(facing: Vec2, levelId?: Id): Id[];
   canUndo(): boolean;
   canRedo(): boolean;
 }
@@ -226,6 +232,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     wallToolPreview: () => (drag && activeTool === 'wall' ? wallPreview(drag.from, drag.to) : null),
     wallSolids: (levelId) => wallSolids(levelById(levelId)),
     roomLabels: (levelId) => roomLabels(levelById(levelId)),
+    cutawayWalls: (facing, levelId) => cutawayWalls(levelById(levelId), facing),
     canUndo: () => past.length > 0,
     canRedo: () => future.length > 0,
   };

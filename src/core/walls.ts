@@ -278,3 +278,24 @@ export function wallSolids(level: Level): WallSolid[] {
     };
   });
 }
+
+/**
+ * How walls are shown (SPEC.md §4.3): `up` at full height, `cutaway` with
+ * the walls on the camera's side of each room dropped to stubs, `down` all
+ * as stubs.
+ */
+export type WallMode = 'up' | 'cutaway' | 'down';
+
+export const DEFAULT_WALL_MODE: WallMode = 'cutaway';
+
+/** The height of a wall dropped to a stub, in feet. */
+export const WALL_STUB_HEIGHT = 1;
+
+/** The wall solids as the wall mode shows them; `cutaway` lists the walls cut away. */
+export function shownWalls(solids: readonly WallSolid[], mode: WallMode, cutaway: readonly Id[]): WallSolid[] {
+  const cut = new Set(cutaway);
+  return solids.map((solid) => {
+    const stub = mode === 'down' || (mode === 'cutaway' && cut.has(solid.wallId));
+    return stub ? { ...solid, height: Math.min(solid.height, WALL_STUB_HEIGHT) } : solid;
+  });
+}
