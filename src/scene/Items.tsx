@@ -4,7 +4,7 @@ import type { ItemView } from '../core/items';
 import type { Id } from '../core/model';
 import { toolEvent, useEditorQuery } from '../store';
 import { fromScene, sceneYaw, toScene } from './coords';
-import { modelParts, partColor } from './furnitureModels';
+import { modelParts, partColor, stairParts } from './furnitureModels';
 import { pickOnClick } from './picking';
 
 const SELECTED_TINT = '#3d8bfd';
@@ -78,7 +78,7 @@ function ItemModel({
   const yaw = sceneYaw((item.rotationDeg * Math.PI) / 180);
   return (
     <group position={toScene(item.position, item.elevation)} rotation={[0, yaw, 0]}>
-      {modelParts(item.catalogId).map((part, i) => {
+      {(item.stairs ? stairParts(item.stairs.risers) : modelParts(item.catalogId)).map((part, i) => {
         const width = (part.x[1] - part.x[0]) * item.width;
         const depth = (part.y[1] - part.y[0]) * item.depth;
         // Rugs and other thin parts still need a little thickness to draw.

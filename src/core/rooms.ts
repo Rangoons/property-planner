@@ -6,6 +6,7 @@ import { centroid, EPSILON, inset, overlapArea, signedArea, simplify, type Tagge
 import type { Id, Level, Room, SwatchId, Vec2, Wall, WallFace, WallSide } from './model';
 import { DEFAULT_FLOOR, type IdGenerator } from './project';
 import { formatArea } from './units';
+import { clipToConvex } from './stairs';
 
 interface Face {
   /** The walls around the face, counterclockwise. */
@@ -176,11 +177,20 @@ export interface RoomFloor {
   floor: SwatchId;
   /** The floor inside the walls, counterclockwise. */
   outline: Vec2[];
+  /** Holes cut in the floor, such as for stairs from below, each inside the outline. */
+  holes: Vec2[][];
 }
 
-/** The floor of each room on a level, to draw, click and highlight. */
-export function roomFloors(level: Level): RoomFloor[] {
-  return roomFaces(level).map(({ room, face }) => ({ roomId: room.id, floor: room.floor, outline: floorOf(face) }));
+/**
+ * The floor of each room on a level, to draw, click and highlight, with
+ * `cutouts` (convex, counterclockwise) cut out of it.
+ */
+export function roomFloors(level: Level, cutouts: readonly (readonly Vec2[])[] = []): RoomFloor[] {
+  return roomFaces(level).map(({ room, face }) => {
+    const outline = floorOf(face);
+    const holes = cutouts.map((cut) => clipToConvex(outline, cut)).filter((hole) => hole.length > 0);
+    return { roomId: room.id, floor: room.floor, outline, holes };
+  });
 }
 
 /** Whether a floor outline is a rectangle lined up with the plan's axes. */

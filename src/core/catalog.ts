@@ -3,7 +3,7 @@
 // kitchen cabinets add their own categories and entries here.
 
 /** The Decorate and Build tab groupings that items are picked from. */
-export type CatalogCategory = 'furniture';
+export type CatalogCategory = 'furniture' | 'stairs';
 
 /** One choice for an option, such as a fabric or wood finish. */
 export interface OptionChoice {
@@ -98,6 +98,17 @@ export const CATALOG: readonly CatalogEntry[] = [
   furniture('dresser', 'Dresser', [5, 1.5, 2.75], [wood]),
   furniture('desk', 'Desk', [4.5, 2, 2.5], [wood]),
   furniture('rug', 'Rug', [8, 5, 0.05], [rug], { snapsToWalls: false }),
+  // A straight run. Its depth (the run) and height (the rise) come from the
+  // level heights (see stairs.ts); these are for a 9' ceiling and 1' floor.
+  {
+    id: 'stairs.straight',
+    name: 'Stairs',
+    category: 'stairs',
+    footprint: 'rectangle',
+    defaultSize: { width: 3, depth: 12.5, height: 10 },
+    snapsToWalls: true,
+    options: [wood],
+  },
 ];
 
 export function catalogEntry(id: string): CatalogEntry | undefined {

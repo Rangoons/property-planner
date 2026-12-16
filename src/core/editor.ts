@@ -30,6 +30,19 @@ import {
 } from './levels';
 import { itemSize, itemView, itemViews, normalizeRotation, snapItemPosition, type ItemView } from './items';
 import {
+  floorHoles,
+  hasLevelAbove,
+  isStairs,
+  MAX_STAIR_WIDTH,
+  MIN_STAIR_WIDTH,
+  stairDirection,
+  stairRise,
+  stairRotation,
+  STAIRS_ID,
+  type FloorHole,
+  type StairDirection,
+} from './stairs';
+import {
   areaSummary,
   canDeletePlan,
   deletePlan,
@@ -96,14 +109,31 @@ export type SelectionView =
    */
   | { kind: 'room'; id: Id; name: string; area: string; size: { width: string; length: string } | null }
   /** `size` is the item's width × depth, e.g. `7' × 3'`. */
-  | { kind: 'item'; id: Id; name: string; size: string };
+  | { kind: 'item'; id: Id; name: string; size: string; stairs?: StairsView };
+
+/** What the side panel shows for selected stairs. */
+export interface StairsView {
+  /** e.g. `3'` */
+  width: string;
+  direction: StairDirection;
+  /** Floor to floor, e.g. `10'`. */
+  rise: string;
+  /** Length on the floor, e.g. `12' 6"`. */
+  run: string;
+  /** How many risers. */
+  steps: number;
+}
+
+/** Shown when stairs are picked on a level with nothing above it. */
+export const STAIRS_NEED_LEVEL_ABOVE =
+  'Stairs lead up to the level above, and there isn’t one yet. Open the level menu and choose “Add level above”, then come back down to this level to place the stairs.';
 
 /**
  * A size field: a selected wall's length, a selected rectangular room's
- * inside width (along x) or length (along y), or the current level's
- * ceiling height.
+ * inside width (along x) or length (along y), the current level's
+ * ceiling height, or selected stairs' width.
  */
-export type SizeField = 'wallLength' | 'roomWidth' | 'roomLength' | 'ceilingHeight';
+export type SizeField = 'wallLength' | 'roomWidth' | 'roomLength' | 'ceilingHeight' | 'stairWidth';
 
 /** A size being typed in the side panel. */
 export interface SizeEdit {
@@ -200,8 +230,12 @@ export type Command =
   /** A catalog item, at an exact position (the tool snaps before sending this). */
   | { type: 'placeItem'; levelId: Id; catalogId: string; position: Vec2; rotationDeg: number; itemId?: Id }
   | { type: 'moveItem'; itemId: Id; position: Vec2 }
-  /** Turns an item by `byDeg`, counterclockwise from above. */
+  /** Turns an item by `byDeg`, counterclockwise from above. Stairs turn only in quarter turns. */
   | { type: 'rotateItem'; itemId: Id; byDeg: number }
+  /** Turns stairs to climb toward `direction`. */
+  | { type: 'setStairDirection'; itemId: Id; direction: StairDirection }
+  /** Ignored outside MIN_STAIR_WIDTH to MAX_STAIR_WIDTH. */
+  | { type: 'setStairWidth'; itemId: Id; width: number }
   | { type: 'deleteItem'; itemId: Id }
   /** Runs the property setup again, to replace or realign the image. */
   | { type: 'openSetup' }
@@ -252,6 +286,10 @@ export interface Queries {
   groundLevel(): Readonly<Level>;
   /** The level the tools work on. */
   currentLevel(): Readonly<Level>;
+  /** Whether stairs can go on the current level: there must be a level above (see STAIRS_NEED_LEVEL_ABOVE). */
+  canPlaceStairs(): boolean;
+  /** The holes in a level's floor (the current level by default) for stairs coming up from the level below. */
+  floorHoles(levelId?: Id): FloorHole[];
   /**
    * The levels to draw, bottom to top: the current one and those below it
    * (which the shell may fade). Levels above the current one are hidden.
@@ -280,7 +318,7 @@ export interface Queries {
   selection(): SelectionView | null;
   /** Boxes to draw for the walls of a level (the current level by default). */
   wallSolids(levelId?: Id): WallSolid[];
-  /** The floor of each room on a level (the current level by default). */
+  /** The floor of each room on a level (the current level by default), with stair holes cut out. */
   roomFloors(levelId?: Id): RoomFloor[];
   /** Name and area labels for the rooms of a level (the current level by default). */
   roomLabels(levelId?: Id): RoomLabel[];
@@ -451,6 +489,10 @@ export function createEditor(options: EditorOptions = {}): Editor {
     return level;
   };
 
+  /** How far stairs on a level of the active plan climb. */
+  const riseOf = (levelId: Id) => stairRise(activePlan(), levelId);
+  const holesIn = (levelId: Id) => floorHoles(activePlan(), levelId, catalogEntry(STAIRS_ID)!.defaultSize.width);
+
   const currentIndex = () => activePlan().levels.indexOf(query.currentLevel() as Level);
 
   const query: Queries = {
@@ -473,6 +515,8 @@ export function createEditor(options: EditorOptions = {}): Editor {
       const index = stack.findIndex((l) => l.id === current);
       return stack.slice(0, index + 1).map((l) => ({ ...l, current: l.id === current }));
     },
+    canPlaceStairs: () => hasLevelAbove(activePlan(), query.currentLevel().id),
+    floorHoles: (levelId) => holesIn(levelById(levelId).id),
     groundShown: () => !levelStack(activePlan()).find((l) => l.id === query.currentLevel().id)?.underground,
     canDeleteLevel: () => canDeleteLevel(activePlan()),
     canGoUp: () => currentIndex() < activePlan().levels.length - 1,
@@ -505,15 +549,20 @@ export function createEditor(options: EditorOptions = {}): Editor {
     justThisWall: () => justThisWall,
     roomToolPreview: () => (drag && activeTool === 'room' ? roomPreview(drag.from, drag.to) : null),
     wallToolPreview: () => (drag && activeTool === 'wall' ? wallPreview(drag.from, drag.to) : null),
-    selection: () => (state.selection ? selectionView(query.currentLevel(), state.selection) : null),
+    selection: () =>
+      state.selection ? selectionView(query.currentLevel(), state.selection, riseOf(query.currentLevel().id)) : null,
     wallSolids: (levelId) => wallSolids(levelById(levelId)),
     roomLabels: (levelId) => roomLabels(levelById(levelId)),
-    roomFloors: (levelId) => roomFloors(levelById(levelId)),
+    roomFloors: (levelId) => {
+      const level = levelById(levelId);
+      return roomFloors(level, holesIn(level.id).map((h) => h.outline));
+    },
     areaSummary: (comparePlanId) =>
       areaSummary(activePlan(), state.project.plans.find((p) => p.id === comparePlanId)),
     cutawayWalls: (facing, levelId) => cutawayWalls(levelById(levelId), facing),
     items: (levelId) => {
-      const views = itemViews(levelById(levelId));
+      const level = levelById(levelId);
+      const views = itemViews(level, riseOf(level.id));
       if (!moving) return views;
       const { itemId, position } = moving;
       return views.map((v) => (v.itemId === itemId ? { ...v, position } : v));
@@ -522,7 +571,10 @@ export function createEditor(options: EditorOptions = {}): Editor {
       if (!placing?.position) return null;
       const { catalogId, rotationDeg, position } = placing;
       const entry = catalogEntry(catalogId);
-      return itemView({ id: '', catalogId, position, rotationDeg, options: entry ? defaultOptions(entry) : {} });
+      return itemView(
+        { id: '', catalogId, position, rotationDeg, options: entry ? defaultOptions(entry) : {} },
+        riseOf(query.currentLevel().id),
+      );
     },
     isDraggingItem: () => moving !== null,
     isDraggingWall: () => wallDrag !== null,
@@ -536,7 +588,8 @@ export function createEditor(options: EditorOptions = {}): Editor {
   const snapItem = (catalogId: string, item: Item | null, rotationDeg: number, point: Vec2): Vec2 | null => {
     const entry = catalogEntry(catalogId);
     if (!entry) return null;
-    return snapItemPosition(query.currentLevel(), entry, itemSize(entry, item ?? undefined), rotationDeg, point);
+    const level = query.currentLevel();
+    return snapItemPosition(level, entry, itemSize(entry, item ?? undefined, riseOf(level.id)), rotationDeg, point);
   };
 
   const levelItem = (itemId: Id): Item | undefined => query.currentLevel().items.find((i) => i.id === itemId);
@@ -701,8 +754,22 @@ export function createEditor(options: EditorOptions = {}): Editor {
     notify();
   };
 
+  const typeStairWidth = (text: string) => {
+    const selection = state.selection;
+    if (selection?.kind !== 'item') return;
+    sizeEdit = { field: 'stairWidth', text, error: null };
+    preview = null;
+    const feet = parseLength(text);
+    const next = feet === null ? null : applyCommand(state, { type: 'setStairWidth', itemId: selection.id, width: feet }, newId);
+    if (feet === null) sizeEdit.error = NOT_A_SIZE;
+    else if (next === state && !(feet >= MIN_STAIR_WIDTH && feet <= MAX_STAIR_WIDTH)) sizeEdit.error = SIZE_DOES_NOT_FIT;
+    else if (next && next !== state) preview = { project: next.project, movingWalls: [] };
+    notify();
+  };
+
   const typeSize = (field: SizeField, text: string) => {
     if (field === 'ceilingHeight') return typeCeilingHeight(text);
+    if (field === 'stairWidth') return typeStairWidth(text);
     const selection = state.selection;
     if (!selection || (field === 'wallLength') !== (selection.kind === 'wall')) return;
     sizeEdit = { field, text, error: null };
@@ -778,6 +845,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     },
     pickItem(catalogId) {
       if (!catalogEntry(catalogId)) return;
+      if (catalogId === STAIRS_ID && !query.canPlaceStairs()) return;
       activeTool = 'place';
       drag = null;
       moving = null;
@@ -790,7 +858,8 @@ export function createEditor(options: EditorOptions = {}): Editor {
     },
     rotate(byDeg) {
       if (placing) {
-        const rotationDeg = normalizeRotation(placing.rotationDeg + byDeg);
+        const turn = placing.catalogId === STAIRS_ID ? quarterTurns(byDeg) : byDeg;
+        const rotationDeg = normalizeRotation(placing.rotationDeg + turn);
         const position = placing.position && snapItem(placing.catalogId, null, rotationDeg, placing.position);
         placing = { ...placing, rotationDeg, position };
         notify();
@@ -937,9 +1006,26 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
       return withProject(
         editItem(project, command.itemId, (item) => ({
           ...item,
-          rotationDeg: normalizeRotation(item.rotationDeg + command.byDeg),
+          rotationDeg: normalizeRotation(item.rotationDeg + (isStairs(item) ? quarterTurns(command.byDeg) : command.byDeg)),
         })),
       );
+    case 'setStairDirection': {
+      const rotationDeg = stairRotation(command.direction);
+      return withProject(
+        editItem(project, command.itemId, (item) =>
+          isStairs(item) && item.rotationDeg !== rotationDeg ? { ...item, rotationDeg } : item,
+        ),
+      );
+    }
+    case 'setStairWidth': {
+      const { width } = command;
+      if (!(width >= MIN_STAIR_WIDTH && width <= MAX_STAIR_WIDTH)) return state;
+      return withProject(
+        editItem(project, command.itemId, (item) =>
+          isStairs(item) && item.size?.width !== width ? { ...item, size: { ...item.size, width } } : item,
+        ),
+      );
+    }
     case 'deleteItem': {
       const level = activeLevels(project).find((l) => l.items.some((i) => i.id === command.itemId));
       if (!level) return state;
@@ -1112,16 +1198,25 @@ function selectionOf(target: HitTarget): Selection | null {
 }
 
 /** The selection as the side panel shows it, or null if it is no longer on the level. */
-function selectionView(level: Level, selection: Selection): SelectionView | null {
+function selectionView(level: Level, selection: Selection, rise: number): SelectionView | null {
   if (selection.kind === 'wall') {
     const length = wallLength(level, selection.id);
     return length === null ? null : { kind: 'wall', id: selection.id, size: formatLength(length) };
   }
   if (selection.kind === 'item') {
     const item = level.items.find((i) => i.id === selection.id);
-    const view = item && itemView(item);
+    const view = item && itemView(item, rise);
     if (!view) return null;
-    return { kind: 'item', id: view.itemId, name: view.name, size: `${formatLength(view.width)} × ${formatLength(view.depth)}` };
+    const size = `${formatLength(view.width)} × ${formatLength(view.depth)}`;
+    if (!view.stairs) return { kind: 'item', id: view.itemId, name: view.name, size };
+    const stairs: StairsView = {
+      width: formatLength(view.width),
+      direction: stairDirection(view.rotationDeg),
+      rise: formatLength(view.stairs.rise),
+      run: formatLength(view.stairs.run),
+      steps: view.stairs.risers,
+    };
+    return { kind: 'item', id: view.itemId, name: view.name, size, stairs };
   }
   const label = roomLabels(level).find((r) => r.roomId === selection.id);
   if (!label) return null;
@@ -1145,6 +1240,12 @@ function roomPreview(from: Vec2, to: Vec2): RoomToolPreview {
 function wallPreview(from: Vec2, to: Vec2): WallToolPreview {
   const length = Math.hypot(to.x - from.x, to.y - from.y);
   return { from, to, length, label: formatLength(length) };
+}
+
+/** A turn rounded to whole quarter turns, at least one: stairs turn only in 90° steps. */
+function quarterTurns(byDeg: number): number {
+  if (byDeg === 0) return 0;
+  return Math.sign(byDeg) * Math.max(1, Math.round(Math.abs(byDeg) / 90)) * 90;
 }
 
 function activePlanOf(project: Project): Plan {

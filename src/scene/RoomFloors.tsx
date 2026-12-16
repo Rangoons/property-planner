@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Shape, Vector2 } from 'three';
+import { Path, Shape, Vector2 } from 'three';
 import { swatchById } from '../core/swatches';
 import type { Id, SwatchId, Vec2 } from '../core/model';
 import { useEditorQuery } from '../store';
@@ -30,6 +30,7 @@ export function RoomFloors({ levelId, floorThickness, current, opacity }: Props)
           key={floor.roomId}
           roomId={floor.roomId}
           outline={floor.outline}
+          holes={floor.holes}
           floor={floor.floor}
           thickness={floorThickness}
           current={current}
@@ -44,6 +45,7 @@ export function RoomFloors({ levelId, floorThickness, current, opacity }: Props)
 function RoomFloor({
   roomId,
   outline,
+  holes,
   floor,
   thickness,
   current,
@@ -52,6 +54,8 @@ function RoomFloor({
 }: {
   roomId: string;
   outline: Vec2[];
+  /** Cut out of the floor, such as for stairs coming up from below. */
+  holes: Vec2[][];
   floor: SwatchId;
   thickness: number;
   current: boolean;
@@ -61,7 +65,11 @@ function RoomFloor({
   // Laid flat, the shape's (x, y) lands on the plan's (x, y): see coords.ts.
   // The top's UVs are the same plan coordinates, in feet. The extrusion's +z
   // becomes up, so the slab rises from its bottom to the floor.
-  const shape = useMemo(() => new Shape(outline.map((p) => new Vector2(p.x, p.y))), [outline]);
+  const shape = useMemo(() => {
+    const s = new Shape(outline.map((p) => new Vector2(p.x, p.y)));
+    s.holes = holes.map((hole) => new Path(hole.map((p) => new Vector2(p.x, p.y))));
+    return s;
+  }, [outline, holes]);
   const extrude = useMemo(() => ({ depth: thickness, bevelEnabled: false }), [thickness]);
   const swatch = swatchById(floor);
   const texture = useSwatchTexture(swatch);
