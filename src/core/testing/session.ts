@@ -14,6 +14,8 @@ export type SessionStep =
   | { tool: ToolEvent }
   | { selectTool: ToolName }
   | { typed: string }
+  | { pickSwatch: string }
+  | { justThisWall: boolean }
   | { command: Command }
   | 'undo'
   | 'redo';
@@ -30,6 +32,8 @@ function playStep(editor: Editor, step: SessionStep): void {
   else if ('tool' in step) editor.toolEvent(step.tool);
   else if ('selectTool' in step) editor.selectTool(step.selectTool);
   else if ('typed' in step) editor.typeValue(step.typed);
+  else if ('pickSwatch' in step) editor.pickSwatch(step.pickSwatch);
+  else if ('justThisWall' in step) editor.setJustThisWall(step.justThisWall);
   else editor.dispatch(step.command);
 }
 
@@ -43,9 +47,9 @@ export function drag(from: Vec2, to: Vec2, ...via: Vec2[]): SessionStep[] {
   ];
 }
 
-/** Clicking something in the 3D view. */
-export function click(target: HitTarget): SessionStep {
-  return { tool: { type: 'click', target } };
+/** Clicking something in the 3D view, optionally holding the accent-wall key. */
+export function click(target: HitTarget, { modifier = false } = {}): SessionStep {
+  return { tool: { type: 'click', target, ...(modifier ? { modifier } : {}) } };
 }
 
 /** Picking the Room tool and dragging out one rectangle. */

@@ -22,7 +22,7 @@ export interface Site {
   /** The image's size in pixels. */
   imageSize: { width: number; height: number } | null;
   feetPerPixel: number;
-  /** Clockwise as seen from above (plan y points down the screen in top view). */
+  /** Clockwise as seen from above (plan x is east and y is north, up the screen in top view). */
   rotationDeg: number;
   /** Where the image's center sits, in plan coordinates. */
   offset: Vec2;
@@ -70,6 +70,18 @@ export interface Wall {
   /** Each face is relative to the start→end direction. */
   left: WallFinish;
   right: WallFinish;
+}
+
+/**
+ * A side of a wall, relative to its start→end direction. With plan x east
+ * and y north, `left` is the side a walker going start→end has on the left.
+ */
+export type WallSide = 'left' | 'right';
+
+/** One face of one wall. */
+export interface WallFace {
+  wallId: Id;
+  side: WallSide;
 }
 
 export interface WallFinish {

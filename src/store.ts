@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 import type { Command, Editor, Queries, ToolEvent, ToolName } from './core/editor';
-import type { Id } from './core/model';
+import type { Id, SwatchId } from './core/model';
 import { openEditor, startAutosave } from './core/persistence';
 import { createMemoryStorage, type ProjectStorage } from './core/storage';
 import { createIndexedDbStorage, requestPersistentStorage } from './storage/indexedDb';
@@ -100,9 +100,22 @@ export function redo(): void {
   editor.redo();
 }
 
+/** Whether a tool draws by dragging on the ground, rather than by clicking things. */
+export function isDrawingTool(tool: ToolName): boolean {
+  return tool === 'room' || tool === 'wall';
+}
+
 /** Whether a left-button drag on the ground belongs to a drawing tool rather than the camera. */
 export function isDrawingToolActive(): boolean {
-  return editor.query.activeTool() !== 'select';
+  return isDrawingTool(editor.query.activeTool());
+}
+
+export function pickSwatch(swatchId: SwatchId): void {
+  editor.pickSwatch(swatchId);
+}
+
+export function setJustThisWall(on: boolean): void {
+  editor.setJustThisWall(on);
 }
 
 /** An object URL for an image in the store, or null while it loads. */

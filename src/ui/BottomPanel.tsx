@@ -1,8 +1,13 @@
 import { useState, type ReactNode } from 'react';
+import { FLOORS, PAINT, type SwatchSet } from '../core/catalog/swatches';
 import type { ToolName } from '../core/editor';
 import { selectTool, useEditorQuery } from '../store';
+import { SwatchPicker } from './SwatchPicker';
 
 type Mode = 'build' | 'decorate';
+
+/** The Decorate catalog's categories. Siding, kitchen and furniture come later. */
+const DECORATE_CATEGORIES: readonly SwatchSet[] = [PAINT, FLOORS];
 
 const BUILD_TOOLS: { tool: ToolName; label: string; icon: ReactNode }[] = [
   {
@@ -27,6 +32,7 @@ const BUILD_TOOLS: { tool: ToolName; label: string; icon: ReactNode }[] = [
 
 export function BottomPanel() {
   const [mode, setMode] = useState<Mode>('build');
+  const [category, setCategory] = useState<SwatchSet>(PAINT);
   const activeTool = useEditorQuery((q) => q.activeTool());
 
   const switchMode = (next: Mode) => {
@@ -64,7 +70,27 @@ export function BottomPanel() {
               <span>{label}</span>
             </button>
           ))}
-        {mode === 'decorate' && <p className="catalog-empty">Paint, floors and more are coming soon.</p>}
+        {mode === 'decorate' && (
+          <>
+            <nav className="catalog-categories" aria-label="Decorate">
+              {DECORATE_CATEGORIES.map((set) => (
+                <button
+                  key={set.id}
+                  type="button"
+                  className={category === set ? 'active' : ''}
+                  aria-pressed={category === set}
+                  onClick={() => {
+                    setCategory(set);
+                    selectTool('select');
+                  }}
+                >
+                  {set.name}
+                </button>
+              ))}
+            </nav>
+            <SwatchPicker set={category} />
+          </>
+        )}
       </div>
     </footer>
   );

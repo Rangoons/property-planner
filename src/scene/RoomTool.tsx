@@ -1,13 +1,13 @@
 import { Html } from '@react-three/drei';
 import type { ThreeEvent } from '@react-three/fiber';
-import { toolEvent, useEditorQuery } from '../store';
+import { isDrawingTool, toolEvent, useEditorQuery } from '../store';
 import { fromScene, sceneYaw, toScene } from './coords';
 
 const GROUND_SIZE = 4000;
 
 /** An invisible ground plane that turns pointer input into tool events. */
 export function GroundInput() {
-  const active = useEditorQuery((q) => q.activeTool() !== 'select');
+  const active = useEditorQuery((q) => isDrawingTool(q.activeTool()));
   if (!active) return null;
 
   const send = (type: 'pointerDown' | 'pointerMove' | 'pointerUp') => (e: ThreeEvent<PointerEvent>) => {
