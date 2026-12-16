@@ -168,10 +168,23 @@ export function roomFloors(level: Level): RoomFloor[] {
   return roomFaces(level).map(({ room, face }) => ({ roomId: room.id, outline: floorOf(face) }));
 }
 
-/** A room's inside width (along x) and length (along y), measured across its floor. */
+/** Whether a floor outline is a rectangle lined up with the plan's axes. */
+function isAxisRectangle(outline: readonly Vec2[]): boolean {
+  if (outline.length !== 4) return false;
+  return outline.every((point, i) => {
+    const next = outline[(i + 1) % 4]!;
+    return Math.abs(point.x - next.x) < EPSILON || Math.abs(point.y - next.y) < EPSILON;
+  });
+}
+
+/**
+ * A rectangular room's inside width (along x) and length (along y), from
+ * wall face to wall face. Null for a room that isn't a rectangle lined up
+ * with the plan's axes, or that isn't on the level.
+ */
 export function roomSize(level: Level, roomId: Id): { width: number; length: number } | null {
   const floor = roomFloors(level).find((f) => f.roomId === roomId);
-  if (!floor || floor.outline.length === 0) return null;
+  if (!floor || !isAxisRectangle(floor.outline)) return null;
   const xs = floor.outline.map((p) => p.x);
   const ys = floor.outline.map((p) => p.y);
   return { width: Math.max(...xs) - Math.min(...xs), length: Math.max(...ys) - Math.min(...ys) };
