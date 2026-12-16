@@ -126,14 +126,21 @@ export interface CameraPose {
 
 const toRadians = (deg: number) => (deg * Math.PI) / 180;
 
+/**
+ * The direction the camera faces along the ground, as a unit vector on the
+ * plan. At a yaw of 0 it faces north (+y); more yaw turns it counterclockwise.
+ */
+export function cameraFacing(yawDeg: number): Vec2 {
+  const yaw = toRadians(yawDeg);
+  return { x: -Math.sin(yaw), y: Math.cos(yaw) };
+}
+
 /** Where to put a camera with the given lens to show the view. */
 export function cameraPose(view: CameraView, lens: Lens): CameraPose {
   const halfWidthTan = Math.tan(toRadians(lens.fovDeg) / 2) * lens.aspect;
   const distance = view.viewWidth / (2 * halfWidthTan);
-  const yaw = toRadians(view.yawDeg);
   const pitch = toRadians(view.pitchDeg);
-  // The direction the camera faces along the ground. At a yaw of 0 it faces north (+y).
-  const ahead = { x: -Math.sin(yaw), y: Math.cos(yaw) };
+  const ahead = cameraFacing(view.yawDeg);
   const back = distance * Math.cos(pitch);
   return {
     eye: {

@@ -47,6 +47,11 @@ export function drawRoom(from: Vec2, to: Vec2): SessionStep[] {
   return [{ selectTool: 'room' }, ...drag(from, to)];
 }
 
+/** Picking the Wall tool and dragging out one wall. */
+export function drawWall(from: Vec2, to: Vec2): SessionStep[] {
+  return [{ selectTool: 'wall' }, ...drag(from, to)];
+}
+
 /** Plays the steps against an editor the test already has. */
 export function play(editor: Editor, steps: SessionStep[]): void {
   for (const step of steps) playStep(editor, step);

@@ -14,6 +14,15 @@ const BUILD_TOOLS: { tool: ToolName; label: string; icon: ReactNode }[] = [
       </svg>
     ),
   },
+  {
+    tool: 'wall',
+    label: 'Wall',
+    icon: (
+      <svg viewBox="0 0 48 48" aria-hidden="true">
+        <line x1="10" y1="38" x2="38" y2="10" stroke="#55606a" strokeWidth="6" strokeLinecap="square" />
+      </svg>
+    ),
+  },
 ];
 
 export function BottomPanel() {
