@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
+import type { WallMode } from './core/walls';
 import { cameraActions, useIsTopView } from './scene/cameraStore';
+import { setWallMode, useWallMode } from './scene/wallModeStore';
 
 // Every camera action has a button, so nobody has to discover gestures
-// (SPEC.md §4.1). The wall-mode buttons join this group later.
+// (SPEC.md §4.1). The wall-mode buttons sit in a second row.
 
 const icon = (path: ReactNode) => (
   <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true" fill="none" stroke="currentColor"
@@ -17,6 +19,9 @@ const icons = {
   zoomIn: icon(<><circle cx="11" cy="11" r="7" /><path d="M21 21l-5-5M8 11h6M11 8v6" /></>),
   zoomOut: icon(<><circle cx="11" cy="11" r="7" /><path d="M21 21l-5-5M8 11h6" /></>),
   topView: icon(<><rect x="4" y="4" width="16" height="16" rx="2" /><path d="M4 12h16M12 4v16" /></>),
+  wallsUp: icon(<><path d="M3 21h18" /><rect x="5" y="5" width="14" height="16" /><path d="M5 10h14M5 15h14M12 5v5M9 10v5M15 10v5M12 15v6" /></>),
+  wallsCutaway: icon(<><path d="M3 21h18" /><path d="M5 21V5h14v16" /><path d="M5 17l14-8" /></>),
+  wallsDown: icon(<><path d="M3 21h18" /><rect x="5" y="17" width="14" height="4" /></>),
   view3d: icon(<><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" /></>),
 };
 
@@ -41,8 +46,15 @@ function ViewButton(props: {
   );
 }
 
+const WALL_MODES: { mode: WallMode; label: string; hint: string; icon: ReactNode }[] = [
+  { mode: 'up', label: 'Walls up', hint: 'Show walls at full height', icon: icons.wallsUp },
+  { mode: 'cutaway', label: 'Cutaway', hint: 'Drop the walls in front of each room', icon: icons.wallsCutaway },
+  { mode: 'down', label: 'Walls down', hint: 'Drop every wall to a short stub', icon: icons.wallsDown },
+];
+
 export function ViewButtons() {
   const topView = useIsTopView();
+  const wallMode = useWallMode();
   return (
     <div className="view-buttons" role="toolbar" aria-label="View">
       <div className="view-button-row">
@@ -57,6 +69,18 @@ export function ViewButtons() {
           pressed={topView}
           onClick={cameraActions.toggleTopView}
         />
+      </div>
+      <div className="view-button-row" role="group" aria-label="Walls">
+        {WALL_MODES.map((option) => (
+          <ViewButton
+            key={option.mode}
+            label={option.label}
+            hint={option.hint}
+            icon={option.icon}
+            pressed={wallMode === option.mode}
+            onClick={() => setWallMode(option.mode)}
+          />
+        ))}
       </div>
     </div>
   );
