@@ -7,9 +7,10 @@ import { pickOnClick } from './picking';
 const GRASS = '#7f9a5c';
 const GRASS_SIZE = 20000; // ft, far past the camera's reach
 
-/** Plain grass, with the satellite image laid on it once the setup is done. */
+/** Plain grass, with the satellite image laid on it once the setup is done. Hidden below ground level. */
 export function Ground() {
   const image = useEditorQuery((q) => q.groundImage());
+  const shown = useEditorQuery((q) => q.groundShown());
   const url = useImageUrl(image?.imageId ?? null);
   const [texture, setTexture] = useState<Texture | null>(null);
 
@@ -22,6 +23,8 @@ export function Ground() {
     return () => loaded.dispose();
   }, [url]);
 
+  // Below ground level, the ground would hide the level being worked on.
+  if (!shown) return null;
   return (
     <>
       <mesh rotation-x={-Math.PI / 2} position={[0, -0.2, 0]} receiveShadow onClick={pickOnClick(() => ({ kind: 'ground' }))}>

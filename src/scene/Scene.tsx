@@ -2,14 +2,12 @@ import { Grid } from '@react-three/drei';
 import { Canvas } from '@react-three/fiber';
 import { NeutralToneMapping, PCFShadowMap, SRGBColorSpace } from 'three';
 import { CameraRig } from './CameraRig';
-import { Countertops } from './Countertops';
 import { Ground } from './Ground';
+import { ItemPreview } from './Items';
+import { Levels, OnCurrentLevel } from './Levels';
 import { Lighting } from './Lighting';
-import { RoomFloors } from './RoomFloors';
-import { RoomLabels } from './RoomLabels';
-import { ItemPreview, Items } from './Items';
+import { OpeningPreview } from './Openings';
 import { GroundInput, RoomToolPreview, WallToolPreview } from './RoomTool';
-import { Walls } from './Walls';
 
 // One scene unit is one foot, matching the editor core.
 export function Scene() {
@@ -28,24 +26,25 @@ export function Scene() {
       <color attach="background" args={['#dfe6ea']} />
       <Lighting />
       <Ground />
-      <Grid
-        infiniteGrid
-        cellSize={1}
-        sectionSize={10}
-        cellColor="#9aa5ad"
-        sectionColor="#6b7780"
-        fadeDistance={2500}
-        fadeStrength={1.5}
-      />
-      <RoomFloors />
-      <Walls />
-      <Items />
-      <Countertops />
-      <ItemPreview />
-      <RoomLabels />
-      <RoomToolPreview />
-      <WallToolPreview />
-      <GroundInput />
+      <OnCurrentLevel>
+        <Grid
+          infiniteGrid
+          cellSize={1}
+          sectionSize={10}
+          cellColor="#9aa5ad"
+          sectionColor="#6b7780"
+          fadeDistance={2500}
+          fadeStrength={1.5}
+        />
+      </OnCurrentLevel>
+      <Levels />
+      <OnCurrentLevel>
+        <ItemPreview />
+        <OpeningPreview />
+        <RoomToolPreview />
+        <WallToolPreview />
+        <GroundInput />
+      </OnCurrentLevel>
       <CameraRig />
     </Canvas>
   );

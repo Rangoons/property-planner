@@ -98,7 +98,15 @@ export function PlanSwitcher() {
 }
 
 /** An inline name field. Enter or leaving the field saves; Escape cancels (`null`). */
-function RenameField({ name, onDone }: { name: string; onDone: (name: string | null) => void }) {
+export function RenameField({
+  name,
+  onDone,
+  label = 'Plan name',
+}: {
+  name: string;
+  onDone: (name: string | null) => void;
+  label?: string;
+}) {
   const [value, setValue] = useState(name);
   const input = useRef<HTMLInputElement>(null);
   const done = useRef(false);
@@ -117,7 +125,7 @@ function RenameField({ name, onDone }: { name: string; onDone: (name: string | n
     <input
       ref={input}
       className="plan-name-input"
-      aria-label="Plan name"
+      aria-label={label}
       value={value}
       onChange={(e) => setValue(e.target.value)}
       onBlur={() => finish(value)}

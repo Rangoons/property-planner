@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import type { SizeField } from '../core/editor';
+import { OPENING_CATALOG } from '../core/catalog';
+import type { SelectionView, SizeField, StairsView } from '../core/editor';
+import type { StairDirection } from '../core/stairs';
 import { COUNTERTOPS } from '../core/swatches';
 import { formatLength } from '../core/units';
 import { cancelSize, commitSize, dispatch, rotate, selectTool, typeSize, useEditorQuery } from '../store';
@@ -11,9 +13,10 @@ const ROTATE_STEP = -90;
 const FINE_ROTATE_STEP = -45;
 
 /**
- * Shows the selected wall, room or item, with a delete button. Rooms can be
- * renamed and items rotated here, and sizes typed: a wall's length, or a
- * rectangular room's width and length.
+ * Shows the selected wall, room, item or opening, with a delete button.
+ * Rooms can be renamed, items rotated and doors flipped here, and sizes
+ * typed: a wall's length, a rectangular room's width and length, or an
+ * opening's width, height and sill height.
  */
 export function SidePanel() {
   const selection = useEditorQuery((q) => q.selection());
@@ -54,6 +57,8 @@ export function SidePanel() {
             </>
           )}
         </>
+      ) : selection.kind === 'item' && selection.stairs ? (
+        <StairsPanel itemId={selection.id} stairs={selection.stairs} />
       ) : selection.kind === 'item' ? (
         <>
           <h2>{selection.name}</h2>
@@ -87,6 +92,8 @@ export function SidePanel() {
             </button>
           </div>
         </>
+      ) : selection.kind === 'opening' ? (
+        <OpeningFields key={selection.id} opening={selection} />
       ) : (
         <>
           <h2>Wall</h2>
@@ -148,6 +155,92 @@ function RunChoices({ itemId }: { itemId: string }) {
   );
 }
 
+const DIRECTIONS: { id: StairDirection; label: string }[] = [
+  { id: 'north', label: 'N' },
+  { id: 'east', label: 'E' },
+  { id: 'south', label: 'S' },
+  { id: 'west', label: 'W' },
+];
+
+/** Selected stairs: their width, which way they climb, and their size. */
+function StairsPanel({ itemId, stairs }: { itemId: string; stairs: StairsView }) {
+  return (
+    <>
+      <h2>Stairs</h2>
+      <p className="side-panel-size">
+        {stairs.steps} steps, {stairs.rise} up over {stairs.run}
+      </p>
+      <SizeInput key={`${itemId}-w`} field="stairWidth" label="Width" value={stairs.width} />
+      <div className="side-panel-field">
+        <span>Up toward</span>
+        <div className="side-panel-row" role="radiogroup" aria-label="Direction">
+          {DIRECTIONS.map(({ id, label }) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={stairs.direction === id}
+              className={stairs.direction === id ? 'active' : ''}
+              title={id[0]!.toUpperCase() + id.slice(1)}
+              onClick={() => dispatch({ type: 'setStairDirection', itemId, direction: id })}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="side-panel-row">
+        <button type="button" title="Rotate (R)" onClick={() => rotate(ROTATE_STEP)}>
+          Rotate 90°
+        </button>
+      </div>
+    </>
+  );
+}
+
+const KIND_GROUPS = [
+  { kind: 'door', label: 'Doors' },
+  { kind: 'window', label: 'Windows' },
+  { kind: 'opening', label: 'Openings' },
+] as const;
+
+/** A door, window or opening: its type, sizes and, for a swinging door, which way it swings. */
+function OpeningFields({ opening }: { opening: Extract<SelectionView, { kind: 'opening' }> }) {
+  return (
+    <>
+      <h2>{opening.name}</h2>
+      <label className="side-panel-field">
+        <span>Type</span>
+        <select
+          value={opening.style}
+          onChange={(e) => dispatch({ type: 'restyleOpening', openingId: opening.id, style: e.target.value })}
+        >
+          {KIND_GROUPS.map(({ kind, label }) => (
+            <optgroup key={kind} label={label}>
+              {OPENING_CATALOG.filter((entry) => entry.kind === kind).map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.name}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </label>
+      <SizeInput key={`${opening.style}-w`} field="openingWidth" label="Width" value={opening.width} />
+      <SizeInput key={`${opening.style}-h`} field="openingHeight" label="Height" value={opening.height} />
+      {opening.sillHeight !== null && (
+        <SizeInput key={`${opening.style}-s`} field="openingSill" label="Sill height" value={opening.sillHeight} />
+      )}
+      {opening.canFlip && (
+        <button type="button" onClick={() => dispatch({ type: 'flipOpening', openingId: opening.id })}>
+          Flip swing
+        </button>
+      )}
+      <p className="side-panel-hint">Drag it along the wall to move it.</p>
+    </>
+  );
+}
+
 /** The room's name, saved when the field loses focus or Enter is pressed. */
 function RoomName({ roomId, name }: { roomId: string; name: string }) {
   const [draft, setDraft] = useState(name);
@@ -181,7 +274,7 @@ function RoomName({ roomId, name }: { roomId: string; name: string }) {
  * A size field. Typing previews the change; Enter keeps it and Escape or
  * leaving the field puts things back.
  */
-function SizeInput({ field, label, value }: { field: SizeField; label: string; value: string }) {
+export function SizeInput({ field, label, value }: { field: SizeField; label: string; value: string }) {
   const edit = useEditorQuery((q) => q.sizeEdit());
   const editing = edit?.field === field;
   const [draft, setDraft] = useState(value);

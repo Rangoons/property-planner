@@ -1,29 +1,44 @@
 import type { ThreeEvent } from '@react-three/fiber';
 import { Plane, Vector3 } from 'three';
 import type { ItemView } from '../core/items';
+import type { Id } from '../core/model';
 import { toolEvent, useEditorQuery } from '../store';
 import { fromScene, sceneYaw, toScene } from './coords';
-import { modelParts, partColor } from './furnitureModels';
+import { modelParts, partColor, stairParts } from './furnitureModels';
 import { pickOnClick } from './picking';
 
 const SELECTED_TINT = '#3d8bfd';
-const GROUND = new Plane(new Vector3(0, 1, 0), 0);
+/** The floor of the current level, where a grabbed item is dragged. */
+const FLOOR = new Plane(new Vector3(0, 1, 0), 0);
 const hit = new Vector3();
 
-/** The placed items on the ground level, to click, drag and show selected. */
-export function Items() {
-  const items = useEditorQuery((q) => q.items());
-  const selection = useEditorQuery((q) => q.selection());
-  const selecting = useEditorQuery((q) => q.activeTool() === 'select');
+interface Props {
+  levelId: Id;
+  /** The level's floor height off the ground. */
+  elevation: number;
+  /** Only the current level's items can be clicked, selected and dragged. */
+  current: boolean;
+  opacity: number;
+}
+
+/** The placed items on a level, to click, drag and show selected. */
+export function Items({ levelId, elevation, current, opacity }: Props) {
+  const items = useEditorQuery((q) => q.items(levelId), [levelId]);
+  const selection = useEditorQuery((q) => (current ? q.selection() : null), [current]);
+  const selecting = useEditorQuery((q) => current && q.activeTool() === 'select', [current]);
   return (
     <group>
       {items.map((item) => (
         <group
           key={item.itemId}
-          onPointerDown={selecting ? grab(item.itemId) : undefined}
+          onPointerDown={selecting ? grab(item.itemId, elevation) : undefined}
           onClick={selecting ? pickOnClick(() => ({ kind: 'item', itemId: item.itemId })) : undefined}
         >
-          <ItemModel item={item} selected={selection?.kind === 'item' && selection.id === item.itemId} />
+          <ItemModel
+            item={item}
+            opacity={opacity}
+            selected={selection?.kind === 'item' && selection.id === item.itemId}
+          />
         </group>
       ))}
     </group>
@@ -31,12 +46,13 @@ export function Items() {
 }
 
 /** Starts dragging an item with a plain left press; other presses are left to the camera. */
-function grab(itemId: string) {
+function grab(itemId: string, elevation: number) {
   return (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0 || e.altKey || e.shiftKey || e.metaKey || e.ctrlKey) return;
     e.stopPropagation();
     // Where the press lands on the floor, not on the item's top, so the item doesn't jump.
-    const point = e.ray.intersectPlane(GROUND, hit) ? fromScene(hit) : fromScene(e.point);
+    FLOOR.constant = -elevation;
+    const point = e.ray.intersectPlane(FLOOR, hit) ? fromScene(hit) : fromScene(e.point);
     toolEvent({ type: 'pointerDown', point, target: { kind: 'item', itemId } });
   };
 }
@@ -48,11 +64,21 @@ export function ItemPreview() {
   return <ItemModel item={preview} ghost />;
 }
 
-function ItemModel({ item, selected = false, ghost = false }: { item: ItemView; selected?: boolean; ghost?: boolean }) {
+function ItemModel({
+  item,
+  selected = false,
+  ghost = false,
+  opacity = 1,
+}: {
+  item: ItemView;
+  selected?: boolean;
+  ghost?: boolean;
+  opacity?: number;
+}) {
   const yaw = sceneYaw((item.rotationDeg * Math.PI) / 180);
   return (
     <group position={toScene(item.position, item.elevation)} rotation={[0, yaw, 0]}>
-      {modelParts(item.catalogId, item).map((part, i) => {
+      {(item.stairs ? stairParts(item.stairs.risers) : modelParts(item.catalogId, item)).map((part, i) => {
         const width = (part.x[1] - part.x[0]) * item.width;
         const depth = (part.y[1] - part.y[0]) * item.depth;
         // Rugs and other thin parts still need a little thickness to draw.
@@ -77,8 +103,8 @@ function ItemModel({ item, selected = false, ghost = false }: { item: ItemView; 
               emissive={selected ? SELECTED_TINT : '#000000'}
               emissiveIntensity={selected ? 0.35 : 0}
               roughness={0.8}
-              transparent={ghost}
-              opacity={ghost ? 0.6 : 1}
+              transparent={ghost || opacity < 1}
+              opacity={ghost ? 0.6 : opacity}
             />
           </mesh>
         );

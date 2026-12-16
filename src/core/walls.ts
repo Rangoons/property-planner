@@ -418,7 +418,21 @@ export function snapWallPoint(level: Level, start: Vec2 | null, point: Vec2): Ve
   return nearestOnSegment(snapped, wall.a, wall.b);
 }
 
-/** A wall as a box to draw: a footprint on the plan plus a height. */
+/**
+ * One box of a wall, along its length: the whole wall, or a piece beside,
+ * below or above an opening. As thick as the wall.
+ */
+export interface WallBox {
+  /** The box's middle on the plan. */
+  center: Vec2;
+  /** Along the wall. */
+  length: number;
+  /** Feet above the floor. */
+  bottom: number;
+  height: number;
+}
+
+/** A wall to draw: a footprint on the plan plus a height, split into boxes around its openings. */
 export interface WallSolid {
   wallId: Id;
   /** The wall's centerline, corner to corner. */
@@ -434,9 +448,40 @@ export interface WallSolid {
   length: number;
   /** Direction of start→end, in radians from the plan's +x axis toward +y. */
   angle: number;
+  /**
+   * The boxes to draw: one for the whole footprint, or, around each door,
+   * window or opening, boxes beside it, below its sill and above its top.
+   */
+  boxes: WallBox[];
   /** Finishes on each face, relative to start→end. */
   left: WallFinish;
   right: WallFinish;
+}
+
+/** A stretch along a wall, from its start, and a height range. */
+interface Span {
+  from: number;
+  to: number;
+  bottom: number;
+  top: number;
+}
+
+/** The pieces of a wall between `from` and `to` (from its start) left around its openings. */
+function wallSpans(level: Level, wallId: Id, from: number, to: number, height: number): Span[] {
+  const holes = level.openings
+    .filter((o) => o.wallId === wallId)
+    .map((o) => ({ from: o.offset - o.width / 2, to: o.offset + o.width / 2, bottom: o.sillHeight, top: o.sillHeight + o.height }))
+    .sort((a, b) => a.from - b.from);
+  const spans: Span[] = [];
+  let cursor = from;
+  for (const hole of holes) {
+    if (hole.from > cursor + EPSILON) spans.push({ from: cursor, to: hole.from, bottom: 0, top: height });
+    if (hole.bottom > EPSILON) spans.push({ from: hole.from, to: hole.to, bottom: 0, top: Math.min(hole.bottom, height) });
+    if (hole.top < height - EPSILON) spans.push({ from: hole.from, to: hole.to, bottom: hole.top, top: height });
+    cursor = Math.max(cursor, hole.to);
+  }
+  if (to > cursor + EPSILON) spans.push({ from: cursor, to, bottom: 0, top: height });
+  return spans;
 }
 
 export function wallSolids(level: Level): WallSolid[] {
@@ -468,6 +513,15 @@ export function wallSolids(level: Level): WallSolid[] {
     const back = extendsAt(wall, wall.start) ? half : 0;
     const forward = extendsAt(wall, wall.end) ? half : 0;
     const shift = (forward - back) / 2;
+    const boxes = wallSpans(level, wall.id, -back, length + forward, height).map((span) => {
+      const middle = (span.from + span.to) / 2;
+      return {
+        center: { x: start.x + dir.x * middle + 0, y: start.y + dir.y * middle + 0 },
+        length: span.to - span.from,
+        bottom: span.bottom,
+        height: span.top - span.bottom,
+      };
+    });
     return {
       wallId: wall.id,
       start,
@@ -477,6 +531,7 @@ export function wallSolids(level: Level): WallSolid[] {
       center: { x: (start.x + end.x) / 2 + dir.x * shift, y: (start.y + end.y) / 2 + dir.y * shift },
       length: length + back + forward,
       angle: Math.atan2(dir.y, dir.x),
+      boxes,
       left: wall.left,
       right: wall.right,
     };
@@ -500,22 +555,31 @@ export function shownWalls(solids: readonly WallSolid[], mode: WallMode, cutaway
   const cut = new Set(cutaway);
   return solids.map((solid) => {
     const stub = mode === 'down' || (mode === 'cutaway' && cut.has(solid.wallId));
-    return stub ? { ...solid, height: Math.min(solid.height, WALL_STUB_HEIGHT) } : solid;
+    if (!stub) return solid;
+    const boxes = solid.boxes
+      .filter((box) => box.bottom < WALL_STUB_HEIGHT - EPSILON)
+      .map((box) => ({ ...box, height: Math.min(box.height, WALL_STUB_HEIGHT - box.bottom) }));
+    return { ...solid, height: Math.min(solid.height, WALL_STUB_HEIGHT), boxes };
   });
 }
 
-/** Sets the paint on wall faces. */
-export function paintWallFaces(level: Level, faces: readonly WallFace[], paint: SwatchId): Level {
+/** Sets one kind of finish (paint or siding) on wall faces. */
+export function finishWallFaces(
+  level: Level,
+  faces: readonly WallFace[],
+  finish: 'paint' | 'siding',
+  swatch: SwatchId,
+): Level {
   const sides = new Map<Id, Set<WallSide>>();
   for (const { wallId, side } of faces) sides.set(wallId, (sides.get(wallId) ?? new Set()).add(side));
   let changed = false;
   const walls = level.walls.map((wall) => {
-    const paintSides = sides.get(wall.id);
-    if (!paintSides) return wall;
+    const faceSides = sides.get(wall.id);
+    if (!faceSides) return wall;
     let next = wall;
-    for (const side of paintSides) {
-      if (next[side].paint === paint) continue;
-      next = { ...next, [side]: { ...next[side], paint } };
+    for (const side of faceSides) {
+      if (next[side][finish] === swatch) continue;
+      next = { ...next, [side]: { ...next[side], [finish]: swatch } };
     }
     if (next !== wall) changed = true;
     return next;

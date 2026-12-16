@@ -37,10 +37,6 @@ button {
   font-size: 14px;
 }
 
-.top-bar-title {
-  margin-right: 8px;
-}
-
 .top-bar button {
   padding: 4px 10px;
   border: 1px solid #c9d1d7;
@@ -137,6 +133,23 @@ button {
   flex: 1;
 }
 
+.side-panel-row button.active {
+  border-color: #3d8bfd;
+  background: #e6f0ff;
+}
+
+/* Shown in the Build catalog when stairs can't be placed yet. */
+.catalog-message {
+  align-self: center;
+  max-width: 360px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #fff7e0;
+  color: #5c4a14;
+  font-size: 13px;
+}
+
 .catalog-items {
   display: flex;
   gap: 12px;
@@ -145,8 +158,11 @@ button {
 }
 
 .catalog-categories {
-  display: flex;
-  flex-direction: column;
+  /* Three to a column, so five or six categories still fit the panel's height. */
+  display: grid;
+  grid-template-rows: repeat(3, auto);
+  grid-auto-flow: column;
+  align-content: start;
   gap: 6px;
   flex: none;
 }
@@ -604,6 +620,14 @@ button.primary {
   gap: 4px 8px;
 }
 
+.side-panel-field select {
+  font: inherit;
+  min-width: 0;
+  padding: 4px 2px;
+  border: 1px solid #c9d1d7;
+  border-radius: 6px;
+}
+
 .side-panel-size-input {
   font: inherit;
   min-width: 0;
@@ -701,6 +725,24 @@ button.primary {
   display: block;
   margin-top: 6px;
   color: #55616a;
+}
+
+.level-switcher {
+  display: flex;
+  gap: 2px;
+  margin-right: 8px;
+}
+
+.level-switcher .side-panel-field {
+  grid-template-columns: auto 72px;
+  padding: 4px 8px;
+}
+
+.menu-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
 }
 
 /* Side panel: a cabinet run's countertop. */

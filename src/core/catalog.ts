@@ -1,9 +1,9 @@
 // The catalog (SPEC.md §6): everything that can be placed as an item.
-// Static typed data, not user data. Furniture and kitchen cabinets so far;
-// stairs and appliances add their own categories and entries here.
+// Static typed data, not user data. Furniture, kitchen cabinets and stairs
+// so far; appliances add their own category and entries here.
 
 /** The Decorate and Build tab groupings that items are picked from. */
-export type CatalogCategory = 'furniture' | 'kitchen';
+export type CatalogCategory = 'furniture' | 'kitchen' | 'stairs';
 
 /** One choice for an option, such as a fabric or wood finish. */
 export interface OptionChoice {
@@ -164,6 +164,17 @@ export const CATALOG: readonly CatalogEntry[] = [
     heights: TALL_CABINET_HEIGHTS,
     run: { band: 'floor', countertop: false },
   }),
+  // A straight run. Its depth (the run) and height (the rise) come from the
+  // level heights (see stairs.ts); these are for a 9' ceiling and 1' floor.
+  {
+    id: 'stairs.straight',
+    name: 'Stairs',
+    category: 'stairs',
+    footprint: 'rectangle',
+    defaultSize: { width: 3, depth: 12.5, height: 10 },
+    snapsToWalls: true,
+    options: [wood],
+  },
 ];
 
 export function catalogEntry(id: string): CatalogEntry | undefined {
@@ -177,4 +188,100 @@ export function catalogCategory(category: CatalogCategory): CatalogEntry[] {
 /** The options a new item starts with: each option's default choice. */
 export function defaultOptions(entry: CatalogEntry): Record<string, string> {
   return Object.fromEntries(entry.options.map((o) => [o.id, o.default]));
+}
+
+// Doors, windows and doorless openings: they sit in walls rather than on
+// the floor, so they have their own entries.
+
+export type OpeningKind = 'door' | 'window' | 'opening';
+
+/** An opening's size in feet: width along the wall, height, and how far its bottom sits off the floor. */
+export interface OpeningSize {
+  width: number;
+  height: number;
+  sillHeight: number;
+}
+
+/** How a door or window is drawn. */
+export type OpeningLook =
+  /** One swinging panel. */
+  | 'panel'
+  /** Two swinging panels that meet in the middle. */
+  | 'double-panel'
+  /** A panel that slides along the wall: glass, into the wall, or on a track outside it. */
+  | 'sliding-glass'
+  | 'pocket'
+  | 'barn'
+  /** A window: glass in a frame, split into `panes` side by side. */
+  | 'window'
+  /** Nothing in the hole. */
+  | 'none';
+
+export interface OpeningEntry {
+  /** e.g. `door.french`; stored on openings as `style`. */
+  id: string;
+  name: string;
+  kind: OpeningKind;
+  defaultSize: OpeningSize;
+  look: OpeningLook;
+  /** Whether the panels are glass. */
+  glass: boolean;
+  /** Window panes side by side. */
+  panes: number;
+  /** Whether it swings, so its swing direction can be flipped. */
+  swings: boolean;
+}
+
+const DOOR_HEIGHT = 6 + 8 / 12;
+
+const door = (id: string, name: string, width: number, look: OpeningLook, glass = false, height = DOOR_HEIGHT): OpeningEntry => ({
+  id: `door.${id}`,
+  name,
+  kind: 'door',
+  defaultSize: { width, height, sillHeight: 0 },
+  look,
+  glass,
+  panes: 1,
+  swings: look === 'panel' || look === 'double-panel',
+});
+
+const windowEntry = (id: string, name: string, [width, height, sillHeight]: [number, number, number], panes: number): OpeningEntry => ({
+  id: `window.${id}`,
+  name,
+  kind: 'window',
+  defaultSize: { width, height, sillHeight },
+  look: 'window',
+  glass: true,
+  panes,
+  swings: false,
+});
+
+export const OPENING_CATALOG: readonly OpeningEntry[] = [
+  door('interior', 'Interior door', 2.5, 'panel'),
+  door('exterior', 'Exterior door', 3, 'panel'),
+  door('sliding-glass', 'Sliding glass door', 6, 'sliding-glass', true),
+  door('french', 'French door', 5, 'double-panel', true),
+  door('pocket', 'Pocket door', 2.5, 'pocket'),
+  door('barn', 'Barn door', 3, 'barn', false, 7),
+  windowEntry('single', 'Single window', [3, 4, 3], 1),
+  windowEntry('double', 'Double window', [5, 4, 3], 2),
+  windowEntry('picture', 'Picture window', [6, 5, 2], 1),
+  {
+    id: 'opening.doorway',
+    name: 'Opening',
+    kind: 'opening',
+    defaultSize: { width: 4, height: 7, sillHeight: 0 },
+    look: 'none',
+    glass: false,
+    panes: 1,
+    swings: false,
+  },
+];
+
+export function openingEntry(id: string): OpeningEntry | undefined {
+  return OPENING_CATALOG.find((e) => e.id === id);
+}
+
+export function openingCatalog(kind: OpeningKind): OpeningEntry[] {
+  return OPENING_CATALOG.filter((e) => e.kind === kind);
 }

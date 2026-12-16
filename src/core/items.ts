@@ -1,9 +1,10 @@
-// Items: anything placed from the catalog (furniture and cabinets now;
-// stairs and appliances later). Placement snapping and what the shell draws.
+// Items: anything placed from the catalog (furniture, cabinets and stairs;
+// appliances later). Placement snapping and what the shell draws.
 
 import { catalogEntry, type CatalogEntry, type ItemSize } from './catalog';
 import { boxIn, fromFrame, overlap, quarterTurns, TOUCH_EPSILON, type Footprint, type Frame } from './footprints';
 import type { Id, Item, Level, Vec2 } from './model';
+import { isStairs, stairSteps, type StairSteps } from './stairs';
 import { snapToGrid } from './units';
 
 const EPSILON = 1e-6;
@@ -27,6 +28,8 @@ export interface ItemView {
   height: number;
   footprint: CatalogEntry['footprint'];
   options: Record<string, string>;
+  /** For stairs: their steps. */
+  stairs?: StairSteps;
 }
 
 /** Turns degrees into [0, 360). */
@@ -35,14 +38,22 @@ export function normalizeRotation(deg: number): number {
   return Math.abs(d - 360) < EPSILON ? 0 : d + 0;
 }
 
-export function itemSize(entry: CatalogEntry, item?: Pick<Item, 'size'>): ItemSize {
-  return { ...entry.defaultSize, ...item?.size };
+/**
+ * An item's size. Stairs take their depth (the run) and height from
+ * `stairRise`, how far they climb; only their width is their own.
+ */
+export function itemSize(entry: CatalogEntry, item?: Pick<Item, 'size'>, stairRise?: number): ItemSize {
+  const size = { ...entry.defaultSize, ...item?.size };
+  if (!isStairs({ catalogId: entry.id }) || stairRise === undefined) return size;
+  const steps = stairSteps(stairRise);
+  return { width: size.width, depth: steps.run, height: steps.rise };
 }
 
-export function itemView(item: Item): ItemView | null {
+/** An item as the shell draws it. `stairRise` is how far stairs on the item's level climb. */
+export function itemView(item: Item, stairRise?: number): ItemView | null {
   const entry = catalogEntry(item.catalogId);
   if (!entry) return null;
-  const size = itemSize(entry, item);
+  const size = itemSize(entry, item, stairRise);
   return {
     itemId: item.id,
     catalogId: item.catalogId,
@@ -53,6 +64,7 @@ export function itemView(item: Item): ItemView | null {
     ...size,
     footprint: entry.footprint,
     options: item.options,
+    ...(isStairs(item) && stairRise !== undefined ? { stairs: stairSteps(stairRise) } : {}),
   };
 }
 
@@ -255,6 +267,6 @@ function wallFacing(level: Level, wallIndex: number, center: Vec2): number | nul
 }
 
 /** The level's items as the shell draws them; items with an unknown catalog id are left out. */
-export function itemViews(level: Level): ItemView[] {
-  return level.items.map(itemView).filter((v): v is ItemView => v !== null);
+export function itemViews(level: Level, stairRise?: number): ItemView[] {
+  return level.items.map((item) => itemView(item, stairRise)).filter((v): v is ItemView => v !== null);
 }

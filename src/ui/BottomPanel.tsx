@@ -1,26 +1,42 @@
-import { useState, type ReactNode } from 'react';
-import { catalogCategory, type CatalogCategory } from '../core/catalog';
-import type { ToolName } from '../core/editor';
-import { FLOORS, PAINT, type SwatchSet } from '../core/swatches';
+import { Fragment, useState, type ReactNode } from 'react';
+import { catalogCategory, catalogEntry, openingCatalog, type CatalogCategory, type OpeningEntry } from '../core/catalog';
+import { STAIRS_NEED_LEVEL_ABOVE, type ToolName } from '../core/editor';
+import { STAIRS_ID } from '../core/stairs';
+import { FLOORS, PAINT, SIDING, type SwatchSet } from '../core/swatches';
 import { pickItem, selectTool, useEditorQuery } from '../store';
 import { ItemThumbnail } from './ItemThumbnail';
+import { OpeningThumbnail } from './OpeningThumbnail';
 import { SwatchPicker } from './SwatchPicker';
+
+const STAIRS = catalogEntry(STAIRS_ID)!;
+
+const OPENING_GROUPS: { label: string; entries: OpeningEntry[] }[] = [
+  { label: 'Doors', entries: openingCatalog('door') },
+  { label: 'Windows', entries: openingCatalog('window') },
+  { label: 'Openings', entries: openingCatalog('opening') },
+];
 
 type Mode = 'build' | 'decorate';
 
-type DecorateCategory = 'paint' | 'floor' | CatalogCategory;
+type SwatchCategory = 'paint' | 'floor' | 'siding';
+type DecorateCategory = SwatchCategory | Exclude<CatalogCategory, 'stairs'>;
 
-/** The Decorate catalog's categories. Siding comes later. */
+/** The Decorate catalog's categories. */
 const DECORATE_CATEGORIES: readonly { id: DecorateCategory; name: string }[] = [
   { id: 'paint', name: PAINT.name },
   { id: 'floor', name: FLOORS.name },
+  { id: 'siding', name: SIDING.name },
   { id: 'kitchen', name: 'Kitchen' },
   { id: 'furniture', name: 'Furniture' },
 ];
 
-const SWATCH_SETS: Record<'paint' | 'floor', SwatchSet> = { paint: PAINT, floor: FLOORS };
+const SWATCH_SETS: Record<SwatchCategory, SwatchSet> = {
+  paint: PAINT,
+  floor: FLOORS,
+  siding: SIDING,
+};
 
-const isSwatchCategory = (category: DecorateCategory): category is 'paint' | 'floor' => category in SWATCH_SETS;
+const isSwatchCategory = (category: DecorateCategory): category is SwatchCategory => category in SWATCH_SETS;
 
 const BUILD_TOOLS: { tool: ToolName; label: string; icon: ReactNode }[] = [
   {
@@ -47,7 +63,11 @@ export function BottomPanel() {
   const [mode, setMode] = useState<Mode>('build');
   const [category, setCategory] = useState<DecorateCategory>('paint');
   const activeTool = useEditorQuery((q) => q.activeTool());
-  const placing = useEditorQuery((q) => q.itemPreview()?.catalogId ?? null);
+  const placing = useEditorQuery((q) => q.itemPreview()?.catalogId ?? q.pickedOpening());
+  const canPlaceStairs = useEditorQuery((q) => q.canPlaceStairs());
+  // Shown after pressing Stairs on a level with nothing above it.
+  const [stairsHelp, setStairsHelp] = useState(false);
+  if (stairsHelp && canPlaceStairs) setStairsHelp(false);
 
   const switchMode = (next: Mode) => {
     setMode(next);
@@ -83,6 +103,55 @@ export function BottomPanel() {
               {icon}
               <span>{label}</span>
             </button>
+          ))}
+        {mode === 'build' && <h3 className="catalog-category">Stairs</h3>}
+        {mode === 'build' && (
+          <button
+            type="button"
+            className={`catalog-item${placing === STAIRS.id ? ' active' : ''}`}
+            aria-pressed={placing === STAIRS.id}
+            title={canPlaceStairs ? 'Drag stairs into the house' : STAIRS_NEED_LEVEL_ABOVE}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.preventDefault();
+              if (canPlaceStairs) pickItem(STAIRS.id);
+              else setStairsHelp(true);
+            }}
+          >
+            <ItemThumbnail entry={STAIRS} />
+            <span>Stairs</span>
+          </button>
+        )}
+        {mode === 'build' && stairsHelp && (
+          <p className="catalog-message" role="status">
+            {STAIRS_NEED_LEVEL_ABOVE}{' '}
+            <button type="button" onClick={() => setStairsHelp(false)}>
+              OK
+            </button>
+          </p>
+        )}
+        {mode === 'build' &&
+          OPENING_GROUPS.map(({ label, entries }) => (
+            <Fragment key={label}>
+              <h3 className="catalog-category">{label}</h3>
+              {entries.map((entry) => (
+                <button
+                  key={entry.id}
+                  type="button"
+                  className={`catalog-item${placing === entry.id ? ' active' : ''}`}
+                  aria-pressed={placing === entry.id}
+                  title={`Drag ${entry.kind === 'opening' ? 'an opening' : `a ${entry.name.toLowerCase()}`} onto a wall`}
+                  onPointerDown={(e) => {
+                    if (e.button !== 0) return;
+                    e.preventDefault();
+                    pickItem(entry.id);
+                  }}
+                >
+                  <OpeningThumbnail entry={entry} />
+                  <span>{entry.name}</span>
+                </button>
+              ))}
+            </Fragment>
           ))}
         {mode === 'decorate' && (
           <>
