@@ -104,6 +104,19 @@ export function toolEvent(event: ToolEvent): void {
   editor.toolEvent(event);
 }
 
+export function pickItem(catalogId: string): void {
+  editor.pickItem(catalogId);
+}
+
+export function rotate(byDeg: number): void {
+  editor.rotate(byDeg);
+}
+
+/** Whether an item is being dragged. */
+export function isDraggingItem(): boolean {
+  return editor.query.isDraggingItem();
+}
+
 export function undo(): void {
   editor.undo();
 }
@@ -112,7 +125,7 @@ export function redo(): void {
   editor.redo();
 }
 
-/** Whether a left-button drag on the ground belongs to a drawing tool rather than the camera. */
+/** Whether a left-button drag on the ground belongs to a tool (drawing or placing) rather than the camera. */
 export function isDrawingToolActive(): boolean {
   return editor.query.activeTool() !== 'select';
 }

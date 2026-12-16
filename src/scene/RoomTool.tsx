@@ -1,13 +1,31 @@
 import { Html } from '@react-three/drei';
 import type { ThreeEvent } from '@react-three/fiber';
-import { toolEvent, useEditorQuery } from '../store';
+import { useEffect, useRef } from 'react';
+import type { Vec2 } from '../core/model';
+import { isDraggingItem, toolEvent, useEditorQuery } from '../store';
 import { fromScene, sceneYaw, toScene } from './coords';
 
 const GROUND_SIZE = 4000;
 
-/** An invisible ground plane that turns pointer input into tool events. */
+/**
+ * An invisible ground plane that turns pointer input into tool events,
+ * while a tool is drawing or placing, or an item is being dragged.
+ */
 export function GroundInput() {
-  const active = useEditorQuery((q) => q.activeTool() !== 'select');
+  const active = useEditorQuery((q) => q.activeTool() !== 'select' || q.isDraggingItem());
+  const lastPoint = useRef<Vec2 | null>(null);
+
+  // An item drag released off the plan (over a panel, say) still ends where the item last was.
+  useEffect(() => {
+    if (!active) return;
+    lastPoint.current = null;
+    const onPointerUp = () => {
+      if (isDraggingItem() && lastPoint.current) toolEvent({ type: 'pointerUp', point: lastPoint.current });
+    };
+    window.addEventListener('pointerup', onPointerUp);
+    return () => window.removeEventListener('pointerup', onPointerUp);
+  }, [active]);
+
   if (!active) return null;
 
   const send = (type: 'pointerDown' | 'pointerMove' | 'pointerUp') => (e: ThreeEvent<PointerEvent>) => {
@@ -16,7 +34,9 @@ export function GroundInput() {
       (e.target as Element | null)?.setPointerCapture?.(e.pointerId);
     }
     e.stopPropagation();
-    toolEvent({ type, point: fromScene(e.point) });
+    const point = fromScene(e.point);
+    lastPoint.current = point;
+    toolEvent({ type, point });
   };
 
   return (

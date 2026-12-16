@@ -2,7 +2,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect } from 'react';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { cameraPose, orbit, pan, readWheel, tick, zoomBy } from '../core/camera';
-import { isDrawingToolActive } from '../store';
+import { isDraggingItem, isDrawingToolActive } from '../store';
 import { cameraActions, updateCamera, useCameraStore } from './cameraStore';
 import { toThree } from './coords';
 
@@ -70,6 +70,11 @@ export function CameraRig() {
 
     const onPointerMove = (event: PointerEvent) => {
       if (!drag || event.pointerId !== drag.id) return;
+      // A press on an item drags the item, not the view.
+      if (isDraggingItem()) {
+        drag = null;
+        return;
+      }
       const dx = event.clientX - drag.x;
       const dy = event.clientY - drag.y;
       drag.x = event.clientX;
