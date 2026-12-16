@@ -37,8 +37,8 @@ export async function storeImage(id: Id, image: Blob): Promise<void> {
 
 /**
  * Reads editor state through a core query. The query reruns only when the
- * editor changes or one of `deps` does, so it may safely return new objects
- * or arrays.
+ * editor changes or one of `deps` (the query's other inputs) does, so it may
+ * safely return new objects or arrays.
  */
 export function useEditorQuery<T>(select: (query: Queries) => T, deps: readonly unknown[] = []): T {
   const version = useEditorStore((state) => state.version);
