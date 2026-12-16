@@ -98,39 +98,39 @@ export function Walls({ levelId, current, opacity }: Props) {
         // Box faces in order: +x, -x (ends), +y, -y (top, bottom), +z, -z.
         const highlight = moving.has(wall.wallId) ? MOVING_COLOR : selected ? SELECTED_COLOR : null;
         const faces = [CAP_COLOR, CAP_COLOR, CAP_COLOR, CAP_COLOR, right.color, left.color];
-        return (
+        const handlers = dragHandlers(wall.wallId, selected);
+        // The box's local +z points to the right of start→end on the plan
+        // (see coords.ts), so the side of the hit is the side of the wall.
+        // Using the hit point rather than the face normal lets a click on
+        // a wall's top still pick the nearer side.
+        const onClick = pickOnClick((e) => ({
+          kind: 'wall',
+          wallId: wall.wallId,
+          face: e.object.worldToLocal(e.point.clone()).z > 0 ? 'right' : 'left',
+        }));
+        // One box per piece: the wall is split around its doors and windows.
+        return wall.boxes.map((box, i) => (
           <mesh
-            key={wall.wallId}
-            position={toScene(wall.center, wall.height / 2)}
+            key={`${wall.wallId}-${i}`}
+            position={toScene(box.center, box.bottom + box.height / 2)}
             rotation={[0, sceneYaw(wall.angle), 0]}
             castShadow
             receiveShadow
-            {...(current && {
-              ...dragHandlers(wall.wallId, selected),
-              // The box's local +z points to the right of start→end on the plan
-              // (see coords.ts), so the side of the hit is the side of the wall.
-              // Using the hit point rather than the face normal lets a click on
-              // a wall's top still pick the nearer side.
-              onClick: pickOnClick((e) => ({
-                kind: 'wall',
-                wallId: wall.wallId,
-                face: e.object.worldToLocal(e.point.clone()).z > 0 ? 'right' : 'left',
-              })),
-            })}
+            {...(current && { ...handlers, onClick })}
           >
-            <boxGeometry args={[wall.length, wall.height, wall.thickness]} />
-            {faces.map((color, i) => (
+            <boxGeometry args={[box.length, box.height, wall.thickness]} />
+            {faces.map((color, f) => (
               <meshStandardMaterial
-                key={i}
-                attach={`material-${i}`}
+                key={f}
+                attach={`material-${f}`}
                 color={highlight ?? color}
-                roughness={i >= 4 ? (i === 4 ? right : left).roughness : 0.9}
+                roughness={f >= 4 ? (f === 4 ? right : left).roughness : 0.9}
                 transparent={opacity < 1}
                 opacity={opacity}
               />
             ))}
           </mesh>
-        );
+        ));
       })}
     </group>
   );

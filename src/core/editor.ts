@@ -17,7 +17,7 @@ import {
 } from './setup';
 import { formatArea, formatLength, parseLength, snapToGrid } from './units';
 import { cutawayWalls, roomFloors, roomLabels, roomSize, roomWallFaces, syncRooms, type RoomFloor, type RoomLabel } from './rooms';
-import { catalogEntry, defaultOptions } from './catalog';
+import { catalogEntry, defaultOptions, openingEntry } from './catalog';
 import {
   addLevel,
   canDeleteLevel,
@@ -28,6 +28,21 @@ import {
   setCeilingHeight,
   type LevelView,
 } from './levels';
+import {
+  addOpening,
+  editOpening,
+  moveOpening,
+  newOpening,
+  openingView,
+  openingViews,
+  refitOpenings,
+  removeOpening,
+  resizeOpening,
+  restyleOpening,
+  snapOpening,
+  type OpeningSpot,
+  type OpeningView,
+} from './openings';
 import { itemSize, itemView, itemViews, normalizeRotation, snapItemPosition, type ItemView } from './items';
 import {
   areaSummary,
@@ -66,13 +81,14 @@ export type HitTarget =
   | { kind: 'wall'; wallId: Id; face: WallSide }
   | { kind: 'room'; roomId: Id }
   | { kind: 'item'; itemId: Id }
+  | { kind: 'opening'; openingId: Id }
   | { kind: 'ground' };
 
 /** A pointer action from the shell, already turned into plan coordinates (feet). */
 export type ToolEvent =
   /**
    * `target` is what the press landed on; with the Select tool, a press on
-   * an item or on the selected wall starts dragging it.
+   * an item or opening, or on the selected wall, starts dragging it.
    */
   | { type: 'pointerDown'; point: Vec2; target?: HitTarget }
   | { type: 'pointerMove'; point: Vec2 }
@@ -83,8 +99,12 @@ export type ToolEvent =
    */
   | { type: 'click'; target: HitTarget; modifier?: boolean };
 
-/** What is selected: a wall, room or item on the current level. */
-export type Selection = { kind: 'wall'; id: Id } | { kind: 'room'; id: Id } | { kind: 'item'; id: Id };
+/** What is selected: a wall, room, item or opening on the current level. */
+export type Selection =
+  | { kind: 'wall'; id: Id }
+  | { kind: 'room'; id: Id }
+  | { kind: 'item'; id: Id }
+  | { kind: 'opening'; id: Id };
 
 /** What the side panel shows for the selection. */
 export type SelectionView =
@@ -96,14 +116,48 @@ export type SelectionView =
    */
   | { kind: 'room'; id: Id; name: string; area: string; size: { width: string; length: string } | null }
   /** `size` is the item's width × depth, e.g. `7' × 3'`. */
-  | { kind: 'item'; id: Id; name: string; size: string };
+  | { kind: 'item'; id: Id; name: string; size: string }
+  /**
+   * A door, window or doorless opening. Sizes are formatted, e.g. `2' 6"`;
+   * `sillHeight` is null for doors and openings, which stand on the floor.
+   * `canFlip` is whether it is a door that swings.
+   */
+  | {
+      kind: 'opening';
+      id: Id;
+      name: string;
+      style: string;
+      openingKind: OpeningView['kind'];
+      width: string;
+      height: string;
+      sillHeight: string | null;
+      canFlip: boolean;
+      flip: boolean;
+    };
 
 /**
- * A size field: a selected wall's length, a selected rectangular room's
- * inside width (along x) or length (along y), or the current level's
+ * A size field in the side panel: a selected wall's length, a selected
+ * rectangular room's inside width (along x) or length (along y), a
+ * selected opening's width, height or sill height, or the current level's
  * ceiling height.
  */
-export type SizeField = 'wallLength' | 'roomWidth' | 'roomLength' | 'ceilingHeight';
+export type SizeField =
+  | 'wallLength'
+  | 'roomWidth'
+  | 'roomLength'
+  | 'openingWidth'
+  | 'openingHeight'
+  | 'openingSill'
+  | 'ceilingHeight';
+
+const SIZE_FIELD_KIND: Record<Exclude<SizeField, 'ceilingHeight'>, Selection['kind']> = {
+  wallLength: 'wall',
+  roomWidth: 'room',
+  roomLength: 'room',
+  openingWidth: 'opening',
+  openingHeight: 'opening',
+  openingSill: 'opening',
+};
 
 /** A size being typed in the side panel. */
 export interface SizeEdit {
@@ -127,7 +181,7 @@ export type ToolName = 'select' | 'room' | 'wall' | 'paint' | 'floor';
 /** The tools that apply a swatch, named after the swatch set they use. */
 const SWATCH_TOOLS = { paint: 'paint', floor: 'floor' } as const satisfies Record<string, ToolName>;
 
-/** The active tool: one from the bottom panel, or `place` while an item picked from the catalog is being placed. */
+/** The active tool: one from the bottom panel, or `place` while an item or opening picked from the catalog is being placed. */
 export type ActiveTool = ToolName | 'place';
 
 /** The rectangle being dragged out with the Room tool. */
@@ -203,6 +257,14 @@ export type Command =
   /** Turns an item by `byDeg`, counterclockwise from above. */
   | { type: 'rotateItem'; itemId: Id; byDeg: number }
   | { type: 'deleteItem'; itemId: Id }
+  /** A door, window or opening from the catalog, at an exact spot on a wall (the tool snaps before sending this). */
+  | { type: 'placeOpening'; levelId: Id; style: string; wallId: Id; offset: number; openingId?: Id }
+  | { type: 'moveOpening'; openingId: Id; wallId: Id; offset: number }
+  /** Turns a door to swing the other way. */
+  | { type: 'flipOpening'; openingId: Id }
+  /** Changes an opening to another catalog type, at that type's default size. */
+  | { type: 'restyleOpening'; openingId: Id; style: string }
+  | { type: 'deleteOpening'; openingId: Id }
   /** Runs the property setup again, to replace or realign the image. */
   | { type: 'openSetup' }
   | { type: 'cancelSetup' }
@@ -296,8 +358,19 @@ export interface Queries {
   items(levelId?: Id): ItemView[];
   /** The item being placed from the catalog, where it would land, or null. */
   itemPreview(): ItemView | null;
-  /** Whether an item is being dragged, so the pointer belongs to it rather than the camera. */
+  /** The doors, windows and openings on a level (the current level by default), with one being dragged shown where it is now. */
+  openings(levelId?: Id): OpeningView[];
+  /** The opening being placed from the catalog, where it would land, or null when it is off any wall. */
+  openingPreview(): OpeningView | null;
+  /** The catalog id of the door, window or opening picked to place, even while it is off any wall; null otherwise. */
+  pickedOpening(): string | null;
+  /** Whether an item or opening is being dragged, so the pointer belongs to it rather than the camera. */
   isDraggingItem(): boolean;
+  /**
+   * Whether a door, window or opening is being placed or dragged, so the
+   * pointer's point is best taken where it meets a wall, not the ground behind.
+   */
+  isMovingOpening(): boolean;
   /** Whether a wall is being dragged, so the shell leaves the camera alone. */
   isDraggingWall(): boolean;
   /** The size being typed in the side panel, or null. */
@@ -320,7 +393,11 @@ export interface Editor {
   /** Turns "just this wall" on or off for the paint tool. */
   setJustThisWall(on: boolean): void;
   toolEvent(event: ToolEvent): void;
-  /** Picks a catalog item to place: it follows the pointer and drops where the pointer is released. */
+  /**
+   * Picks a catalog item, door, window or opening to place: it follows the
+   * pointer and drops where the pointer is released. Doors, windows and
+   * openings snap into the nearest wall.
+   */
   pickItem(catalogId: string): void;
   /**
    * Turns the selected item, or the item being placed, by `byDeg`
@@ -390,6 +467,10 @@ export function createEditor(options: EditorOptions = {}): Editor {
   let placing: { catalogId: string; rotationDeg: number; position: Vec2 | null } | null = null;
   /** The item being dragged: where it was grabbed from its center, and where it would land. */
   let moving: { itemId: Id; grab: Vec2; position: Vec2 } | null = null;
+  /** The opening being placed from the catalog, and where it would land (null while off any wall). */
+  let placingOpening: { style: string; spot: OpeningSpot | null } | null = null;
+  /** The opening being dragged: where it was grabbed from its center, and where it would land. */
+  let movingOpening: { openingId: Id; grab: Vec2; spot: OpeningSpot } | null = null;
   /** Whether the press that dropped an item began on the plan, so its click is still to come and must not select. */
   let dropClickPending = false;
   /** A press on the selected wall, with the Select tool. */
@@ -524,7 +605,22 @@ export function createEditor(options: EditorOptions = {}): Editor {
       const entry = catalogEntry(catalogId);
       return itemView({ id: '', catalogId, position, rotationDeg, options: entry ? defaultOptions(entry) : {} });
     },
-    isDraggingItem: () => moving !== null,
+    openings: (levelId) => {
+      const level = levelById(levelId);
+      if (!movingOpening) return openingViews(level);
+      const { openingId, spot } = movingOpening;
+      return level.openings
+        .map((o) => openingView(level, o.id === openingId ? { ...o, ...spot } : o))
+        .filter((v): v is OpeningView => v !== null);
+    },
+    openingPreview: () => {
+      const entry = placingOpening && openingEntry(placingOpening.style);
+      if (!entry || !placingOpening?.spot) return null;
+      return openingView(query.currentLevel(), newOpening(entry, placingOpening.spot, ''));
+    },
+    isDraggingItem: () => moving !== null || movingOpening !== null,
+    pickedOpening: () => placingOpening?.style ?? null,
+    isMovingOpening: () => placingOpening !== null || movingOpening !== null,
     isDraggingWall: () => wallDrag !== null,
     sizeEdit: () => sizeEdit,
     movingWalls: () => preview?.movingWalls ?? [],
@@ -541,7 +637,66 @@ export function createEditor(options: EditorOptions = {}): Editor {
 
   const levelItem = (itemId: Id): Item | undefined => query.currentLevel().items.find((i) => i.id === itemId);
 
+  /** Where an opening `width` wide would land with its center near `point`. */
+  const snapOpeningAt = (width: number, point: Vec2, ignoreId?: Id) =>
+    snapOpening(query.currentLevel(), width, point, ignoreId);
+
+  const placeOpeningEvent = (event: Exclude<ToolEvent, { type: 'click' }>) => {
+    if (!placingOpening) return;
+    const entry = openingEntry(placingOpening.style);
+    const spot = entry ? snapOpeningAt(entry.defaultSize.width, event.point) : null;
+    if (event.type !== 'pointerUp') {
+      if (event.type === 'pointerDown') dropClickPending = true;
+      placingOpening = { ...placingOpening, spot };
+      return;
+    }
+    const { style } = placingOpening;
+    placingOpening = null;
+    activeTool = 'select';
+    if (!spot) return;
+    const openingId = newId();
+    const levelId = query.currentLevel().id;
+    const next = applyCommand(state, { type: 'placeOpening', levelId, style, ...spot, openingId }, newId);
+    commit(next === state ? next : { ...next, selection: { kind: 'opening', id: openingId } });
+  };
+
+  const levelOpening = (openingId: Id) => query.currentLevel().openings.find((o) => o.id === openingId);
+
+  /** Dragging an opening with the Select tool: it slides along walls, and can hop to another wall. */
+  const moveOpeningEvent = (event: Exclude<ToolEvent, { type: 'click' }>) => {
+    if (event.type === 'pointerDown') {
+      const target = event.target;
+      if (target?.kind !== 'opening') return;
+      const opening = levelOpening(target.openingId);
+      const view = opening && openingView(query.currentLevel(), opening);
+      if (!opening || !view) return;
+      movingOpening = {
+        openingId: opening.id,
+        grab: { x: event.point.x - view.center.x, y: event.point.y - view.center.y },
+        spot: { wallId: opening.wallId, offset: opening.offset },
+      };
+      commit({ ...state, selection: { kind: 'opening', id: opening.id } });
+      return;
+    }
+    if (!movingOpening) return;
+    const opening = levelOpening(movingOpening.openingId);
+    const center = { x: event.point.x - movingOpening.grab.x, y: event.point.y - movingOpening.grab.y };
+    const spot = opening ? snapOpeningAt(opening.width, center, opening.id) : null;
+    if (event.type === 'pointerMove') {
+      // Off every wall, it stays where it last fit.
+      if (spot) movingOpening = { ...movingOpening, spot };
+      return;
+    }
+    const { openingId, spot: last } = movingOpening;
+    movingOpening = null;
+    const to = spot ?? last;
+    if (opening && (to.wallId !== opening.wallId || to.offset !== opening.offset)) {
+      run({ type: 'moveOpening', openingId, ...to });
+    }
+  };
+
   const placeEvent = (event: Exclude<ToolEvent, { type: 'click' }>) => {
+    if (placingOpening) return placeOpeningEvent(event);
     if (!placing) return;
     const position = snapItem(placing.catalogId, null, placing.rotationDeg, event.point);
     if (event.type !== 'pointerUp') {
@@ -617,9 +772,12 @@ export function createEditor(options: EditorOptions = {}): Editor {
       return;
     }
     if (activeTool === 'select') {
-      // A press on an item drags the item; a press on the selected wall drags the wall.
+      // A press on an item or opening drags it; a press on the selected wall drags the wall.
       if (moving || (event.type === 'pointerDown' && event.target?.kind === 'item')) {
         selectEvent(event);
+        notify();
+      } else if (movingOpening || (event.type === 'pointerDown' && event.target?.kind === 'opening')) {
+        moveOpeningEvent(event);
         notify();
       } else {
         dragSelectedWall(event);
@@ -704,7 +862,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
   const typeSize = (field: SizeField, text: string) => {
     if (field === 'ceilingHeight') return typeCeilingHeight(text);
     const selection = state.selection;
-    if (!selection || (field === 'wallLength') !== (selection.kind === 'wall')) return;
+    if (!selection || SIZE_FIELD_KIND[field] !== selection.kind) return;
     sizeEdit = { field, text, error: null };
     preview = null;
     const feet = parseLength(text);
@@ -713,7 +871,9 @@ export function createEditor(options: EditorOptions = {}): Editor {
     } else {
       const level = currentLevelOf(state.project, state.currentLevelId);
       const change = resize(level, selection.id, field, feet, newId);
-      if (change) {
+      if (change && field.startsWith('opening')) {
+        preview = { project: editLevel(state.project, level.id, () => change.level), movingWalls: [] };
+      } else if (change) {
         preview = {
           project: editWalls(state.project, level.id, newId, () => change.level),
           movingWalls: change.moved,
@@ -738,6 +898,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     if (state.selection && !query.selection()) state = { ...state, selection: null };
     drag = null;
     moving = null;
+    movingOpening = null;
     notify();
   };
 
@@ -748,6 +909,8 @@ export function createEditor(options: EditorOptions = {}): Editor {
     drag = null;
     placing = null;
     moving = null;
+    placingOpening = null;
+    movingOpening = null;
     wallDrag = null;
     sizeEdit = null;
     preview = null;
@@ -777,14 +940,17 @@ export function createEditor(options: EditorOptions = {}): Editor {
       notify();
     },
     pickItem(catalogId) {
-      if (!catalogEntry(catalogId)) return;
+      const isOpening = openingEntry(catalogId) !== undefined;
+      if (!isOpening && !catalogEntry(catalogId)) return;
       activeTool = 'place';
       drag = null;
       moving = null;
+      movingOpening = null;
       wallDrag = null;
       sizeEdit = null;
       preview = null;
-      placing = { catalogId, rotationDeg: 0, position: null };
+      placing = isOpening ? null : { catalogId, rotationDeg: 0, position: null };
+      placingOpening = isOpening ? { style: catalogId, spot: null } : null;
       state = { ...state, selection: null };
       notify();
     },
@@ -912,7 +1078,9 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
           ? { type: 'deleteWall', wallId: selection.id }
           : selection.kind === 'room'
             ? { type: 'deleteRoom', roomId: selection.id }
-            : { type: 'deleteItem', itemId: selection.id },
+            : selection.kind === 'opening'
+              ? { type: 'deleteOpening', openingId: selection.id }
+              : { type: 'deleteItem', itemId: selection.id },
         newId,
       );
       return next === state ? state : { ...next, selection: null };
@@ -945,6 +1113,33 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
       if (!level) return state;
       return withProject(editItems(project, level.id, (items) => items.filter((i) => i.id !== command.itemId)));
     }
+    case 'placeOpening': {
+      const entry = openingEntry(command.style);
+      if (!entry) return state;
+      const opening = newOpening(entry, command, command.openingId ?? newId());
+      return withProject(editLevel(project, command.levelId, (level) => addOpening(level, opening)));
+    }
+    case 'moveOpening': {
+      const { openingId, wallId, offset } = command;
+      return withProject(editOpeningLevel(project, openingId, (level) => moveOpening(level, openingId, { wallId, offset })));
+    }
+    case 'flipOpening':
+      return withProject(
+        editOpeningLevel(project, command.openingId, (level) =>
+          editOpening(level, command.openingId, (o) => {
+            if (!openingEntry(o.style)?.swings) return o;
+            const { flip, ...rest } = o;
+            return flip ? rest : { ...rest, flip: true };
+          }),
+        ),
+      );
+    case 'restyleOpening': {
+      const entry = openingEntry(command.style);
+      if (!entry) return state;
+      return withProject(editOpeningLevel(project, command.openingId, (level) => restyleOpening(level, command.openingId, entry)));
+    }
+    case 'deleteOpening':
+      return withProject(editOpeningLevel(project, command.openingId, (level) => removeOpening(level, command.openingId)));
     case 'duplicatePlan':
       return withProject(duplicatePlan(project, command.planId, newId));
     case 'deletePlan':
@@ -1089,6 +1284,11 @@ function resize(
   newId: IdGenerator,
 ): WallMove | null {
   if (field === 'wallLength') return setWallLength(level, id, feet, newId);
+  if (field === 'openingWidth' || field === 'openingHeight' || field === 'openingSill') {
+    const key = field === 'openingWidth' ? 'width' : field === 'openingHeight' ? 'height' : 'sillHeight';
+    const next = resizeOpening(level, id, { [key]: feet });
+    return next && { level: next, moved: [] };
+  }
   const size = roomSize(level, id);
   const room = level.rooms.find((r) => r.id === id);
   if (!size || !room) return null;
@@ -1106,6 +1306,8 @@ function selectionOf(target: HitTarget): Selection | null {
       return { kind: 'room', id: target.roomId };
     case 'item':
       return { kind: 'item', id: target.itemId };
+    case 'opening':
+      return { kind: 'opening', id: target.openingId };
     case 'ground':
       return null;
   }
@@ -1116,6 +1318,23 @@ function selectionView(level: Level, selection: Selection): SelectionView | null
   if (selection.kind === 'wall') {
     const length = wallLength(level, selection.id);
     return length === null ? null : { kind: 'wall', id: selection.id, size: formatLength(length) };
+  }
+  if (selection.kind === 'opening') {
+    const opening = level.openings.find((o) => o.id === selection.id);
+    const view = opening && openingView(level, opening);
+    if (!opening || !view) return null;
+    return {
+      kind: 'opening',
+      id: opening.id,
+      name: view.name,
+      style: opening.style,
+      openingKind: view.kind,
+      width: formatLength(opening.width),
+      height: formatLength(opening.height),
+      sillHeight: view.kind === 'window' ? formatLength(opening.sillHeight) : null,
+      canFlip: view.swings,
+      flip: view.flip,
+    };
   }
   if (selection.kind === 'item') {
     const item = level.items.find((i) => i.id === selection.id);
@@ -1210,7 +1429,7 @@ function editWalls(project: Project, levelId: Id, newId: IdGenerator, edit: (lev
       return {
         ...plan,
         levels: plan.levels.map((level) =>
-          level.id === levelId ? syncRooms(level, edit(level), newId, otherRoomNames) : level,
+          level.id === levelId ? syncRooms(level, refitOpenings(level, edit(level)), newId, otherRoomNames) : level,
         ),
       };
     }),
@@ -1246,4 +1465,26 @@ function editItem(project: Project, itemId: Id, edit: (item: Item) => Item): Pro
   const level = activeLevels(project).find((l) => l.items.some((i) => i.id === itemId));
   if (!level) return project;
   return editItems(project, level.id, (items) => items.map((i) => (i.id === itemId ? edit(i) : i)));
+}
+
+/**
+ * Changes one level of the active plan without touching its walls; returns
+ * the same project if the level didn't change.
+ */
+function editLevel(project: Project, levelId: Id, edit: (level: Level) => Level): Project {
+  const plan = project.plans.find((p) => p.id === project.activePlanId);
+  const level = plan?.levels.find((l) => l.id === levelId);
+  if (!plan || !level) return project;
+  const next = edit(level);
+  if (next === level) return project;
+  return {
+    ...project,
+    plans: project.plans.map((p) => (p === plan ? { ...p, levels: p.levels.map((l) => (l === level ? next : l)) } : p)),
+  };
+}
+
+/** Changes the level of the active plan that holds an opening; the same project if there is none. */
+function editOpeningLevel(project: Project, openingId: Id, edit: (level: Level) => Level): Project {
+  const level = activeLevels(project).find((l) => l.openings.some((o) => o.id === openingId));
+  return level ? editLevel(project, level.id, edit) : project;
 }

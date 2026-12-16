@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { SizeField } from '../core/editor';
+import { OPENING_CATALOG } from '../core/catalog';
+import type { SelectionView, SizeField } from '../core/editor';
 import { cancelSize, commitSize, dispatch, rotate, selectTool, typeSize, useEditorQuery } from '../store';
 
 const deleteSelection = () => dispatch({ type: 'deleteSelection' });
@@ -9,9 +10,10 @@ const ROTATE_STEP = -90;
 const FINE_ROTATE_STEP = -45;
 
 /**
- * Shows the selected wall, room or item, with a delete button. Rooms can be
- * renamed and items rotated here, and sizes typed: a wall's length, or a
- * rectangular room's width and length.
+ * Shows the selected wall, room, item or opening, with a delete button.
+ * Rooms can be renamed, items rotated and doors flipped here, and sizes
+ * typed: a wall's length, a rectangular room's width and length, or an
+ * opening's width, height and sill height.
  */
 export function SidePanel() {
   const selection = useEditorQuery((q) => q.selection());
@@ -65,6 +67,8 @@ export function SidePanel() {
             </button>
           </div>
         </>
+      ) : selection.kind === 'opening' ? (
+        <OpeningFields key={selection.id} opening={selection} />
       ) : (
         <>
           <h2>Wall</h2>
@@ -75,6 +79,49 @@ export function SidePanel() {
         Delete
       </button>
     </aside>
+  );
+}
+
+const KIND_GROUPS = [
+  { kind: 'door', label: 'Doors' },
+  { kind: 'window', label: 'Windows' },
+  { kind: 'opening', label: 'Openings' },
+] as const;
+
+/** A door, window or opening: its type, sizes and, for a swinging door, which way it swings. */
+function OpeningFields({ opening }: { opening: Extract<SelectionView, { kind: 'opening' }> }) {
+  return (
+    <>
+      <h2>{opening.name}</h2>
+      <label className="side-panel-field">
+        <span>Type</span>
+        <select
+          value={opening.style}
+          onChange={(e) => dispatch({ type: 'restyleOpening', openingId: opening.id, style: e.target.value })}
+        >
+          {KIND_GROUPS.map(({ kind, label }) => (
+            <optgroup key={kind} label={label}>
+              {OPENING_CATALOG.filter((entry) => entry.kind === kind).map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.name}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </label>
+      <SizeInput key={`${opening.style}-w`} field="openingWidth" label="Width" value={opening.width} />
+      <SizeInput key={`${opening.style}-h`} field="openingHeight" label="Height" value={opening.height} />
+      {opening.sillHeight !== null && (
+        <SizeInput key={`${opening.style}-s`} field="openingSill" label="Sill height" value={opening.sillHeight} />
+      )}
+      {opening.canFlip && (
+        <button type="button" onClick={() => dispatch({ type: 'flipOpening', openingId: opening.id })}>
+          Flip swing
+        </button>
+      )}
+      <p className="side-panel-hint">Drag it along the wall to move it.</p>
+    </>
   );
 }
 
