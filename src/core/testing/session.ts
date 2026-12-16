@@ -18,7 +18,7 @@ export type SessionStep =
   | 'redo';
 
 /** Deterministic ids, so tests read the same on every run. */
-function sequentialIds() {
+export function sequentialIds() {
   let n = 0;
   return () => `id-${++n}`;
 }
@@ -52,12 +52,17 @@ export function drawWall(from: Vec2, to: Vec2): SessionStep[] {
   return [{ selectTool: 'wall' }, ...drag(from, to)];
 }
 
+/** Plays the steps against an editor the test already has. */
+export function play(editor: Editor, steps: SessionStep[]): void {
+  for (const step of steps) playStep(editor, step);
+}
+
 /**
  * Plays a scripted user session against a fresh editor core and returns
  * the core's queries for checking the result.
  */
 export function playSession(steps: SessionStep[]): Queries {
   const editor = createEditor({ newId: sequentialIds() });
-  for (const step of steps) playStep(editor, step);
+  play(editor, steps);
   return editor.query;
 }
