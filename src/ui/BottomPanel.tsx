@@ -1,12 +1,19 @@
-import { useState, type ReactNode } from 'react';
-import { catalogCategory } from '../core/catalog';
+import { Fragment, useState, type ReactNode } from 'react';
+import { catalogCategory, openingCatalog, type OpeningEntry } from '../core/catalog';
 import type { ToolName } from '../core/editor';
 import { FLOORS, PAINT, SIDING, type SwatchSet } from '../core/swatches';
 import { pickItem, selectTool, useEditorQuery } from '../store';
 import { ItemThumbnail } from './ItemThumbnail';
+import { OpeningThumbnail } from './OpeningThumbnail';
 import { SwatchPicker } from './SwatchPicker';
 
 const FURNITURE = catalogCategory('furniture');
+
+const OPENING_GROUPS: { label: string; entries: OpeningEntry[] }[] = [
+  { label: 'Doors', entries: openingCatalog('door') },
+  { label: 'Windows', entries: openingCatalog('window') },
+  { label: 'Openings', entries: openingCatalog('opening') },
+];
 
 type Mode = 'build' | 'decorate';
 
@@ -51,7 +58,7 @@ export function BottomPanel() {
   const [mode, setMode] = useState<Mode>('build');
   const [category, setCategory] = useState<DecorateCategory>('paint');
   const activeTool = useEditorQuery((q) => q.activeTool());
-  const placing = useEditorQuery((q) => q.itemPreview()?.catalogId ?? null);
+  const placing = useEditorQuery((q) => q.itemPreview()?.catalogId ?? q.pickedOpening());
 
   const switchMode = (next: Mode) => {
     setMode(next);
@@ -87,6 +94,29 @@ export function BottomPanel() {
               {icon}
               <span>{label}</span>
             </button>
+          ))}
+        {mode === 'build' &&
+          OPENING_GROUPS.map(({ label, entries }) => (
+            <Fragment key={label}>
+              <h3 className="catalog-category">{label}</h3>
+              {entries.map((entry) => (
+                <button
+                  key={entry.id}
+                  type="button"
+                  className={`catalog-item${placing === entry.id ? ' active' : ''}`}
+                  aria-pressed={placing === entry.id}
+                  title={`Drag ${entry.kind === 'opening' ? 'an opening' : `a ${entry.name.toLowerCase()}`} onto a wall`}
+                  onPointerDown={(e) => {
+                    if (e.button !== 0) return;
+                    e.preventDefault();
+                    pickItem(entry.id);
+                  }}
+                >
+                  <OpeningThumbnail entry={entry} />
+                  <span>{entry.name}</span>
+                </button>
+              ))}
+            </Fragment>
           ))}
         {mode === 'decorate' && (
           <>

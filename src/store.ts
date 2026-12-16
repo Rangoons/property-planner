@@ -129,6 +129,11 @@ export function rotate(byDeg: number): void {
   editor.rotate(byDeg);
 }
 
+/** Whether a door, window or opening is being placed or dragged. */
+export function isMovingOpening(): boolean {
+  return editor.query.isMovingOpening();
+}
+
 /** Whether an item is being dragged. */
 export function isDraggingItem(): boolean {
   return editor.query.isDraggingItem();
@@ -140,6 +145,12 @@ export function undo(): void {
 
 export function redo(): void {
   editor.redo();
+}
+
+/** How high the current level's floor is off the ground, in feet, for the camera. */
+export function currentElevation(): number {
+  const current = editor.query.currentLevel().id;
+  return editor.query.levelStack().find((l) => l.id === current)?.elevation ?? 0;
 }
 
 /** Whether a tool draws or places by dragging on the ground, rather than acting on clicks. */

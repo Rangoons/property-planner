@@ -2,7 +2,7 @@ import { Html } from '@react-three/drei';
 import type { ThreeEvent } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import type { Vec2 } from '../core/model';
-import { isDraggingItem, isDrawingTool, toolEvent, useEditorQuery } from '../store';
+import { isDraggingItem, isDrawingTool, isMovingOpening, toolEvent, useEditorQuery } from '../store';
 import { fromScene, sceneYaw, toScene } from './coords';
 
 const GROUND_SIZE = 4000;
@@ -34,7 +34,9 @@ export function GroundInput() {
       (e.target as Element | null)?.setPointerCapture?.(e.pointerId);
     }
     e.stopPropagation();
-    const point = fromScene(e.point);
+    // A door or window goes where the pointer meets a wall, not on the ground behind it.
+    const nearest = isMovingOpening() ? e.intersections[0]?.point : undefined;
+    const point = fromScene(nearest ?? e.point);
     lastPoint.current = point;
     toolEvent({ type, point });
   };

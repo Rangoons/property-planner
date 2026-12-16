@@ -223,6 +223,25 @@ describe('siding a level by command', () => {
   });
 });
 
+describe('siding on more than one level', () => {
+  it('changes only the clicked wall’s level', () => {
+    const twoLevels: SessionStep[] = [
+      ...room,
+      { command: { type: 'addLevel', where: 'above' } },
+      ...drawRoom(A, C),
+      { selectTool: 'select' },
+    ];
+    const before = playSession(twoLevels);
+    const upper = before.currentLevel().id;
+    const ground = before.groundLevel().id;
+
+    const query = playSession([...twoLevels, { pickSwatch: brick }, clickWall(before, A, B, south)]);
+
+    expect(query.outsideWallFaces(upper).map((f) => f.siding)).toEqual([brick, brick, brick, brick]);
+    expect(query.outsideWallFaces(ground).map((f) => f.siding)).toEqual(Array(4).fill(DEFAULT_SIDING));
+  });
+});
+
 describe('undoing siding', () => {
   it('undoes and redoes siding the whole level', () => {
     const before = playSession(room);
