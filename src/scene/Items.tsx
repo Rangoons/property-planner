@@ -4,7 +4,7 @@ import type { ItemView } from '../core/items';
 import type { Id } from '../core/model';
 import { toolEvent, useEditorQuery } from '../store';
 import { fromScene, sceneYaw, toScene } from './coords';
-import { modelParts, partColor, stairParts } from './furnitureModels';
+import { modelParts, partColor, partSurface, stairParts } from './furnitureModels';
 import { pickOnClick } from './picking';
 
 const SELECTED_TINT = '#3d8bfd';
@@ -78,7 +78,7 @@ function ItemModel({
   const yaw = sceneYaw((item.rotationDeg * Math.PI) / 180);
   return (
     <group position={toScene(item.position, item.elevation)} rotation={[0, yaw, 0]}>
-      {(item.stairs ? stairParts(item.stairs.risers) : modelParts(item.catalogId, item)).map((part, i) => {
+      {(item.stairs ? stairParts(item.stairs.risers) : modelParts(item.catalogId, item, item.cabinetLook)).map((part, i) => {
         const width = (part.x[1] - part.x[0]) * item.width;
         const depth = (part.y[1] - part.y[0]) * item.depth;
         // Rugs and other thin parts still need a little thickness to draw.
@@ -89,6 +89,8 @@ function ItemModel({
         };
         // Lift flat parts a hair off the floor so they don't flicker against it.
         const bottom = part.z[0] * item.height + 0.015;
+        const surface = partSurface(part.material, item.cabinetLook);
+        const partOpacity = (ghost ? 0.6 : opacity) * surface.opacity;
         return (
           <mesh
             key={i}
@@ -99,12 +101,13 @@ function ItemModel({
           >
             {part.shape === 'box' ? <boxGeometry args={[1, 1, 1]} /> : <cylinderGeometry args={[0.5, 0.5, 1, 24]} />}
             <meshStandardMaterial
-              color={partColor(item.catalogId, item.options, part.material)}
+              color={partColor(item.catalogId, item.options, part.material, item.cabinetLook)}
               emissive={selected ? SELECTED_TINT : '#000000'}
               emissiveIntensity={selected ? 0.35 : 0}
-              roughness={0.8}
-              transparent={ghost || opacity < 1}
-              opacity={ghost ? 0.6 : opacity}
+              roughness={surface.roughness}
+              metalness={surface.metalness}
+              transparent={partOpacity < 1}
+              opacity={partOpacity}
             />
           </mesh>
         );

@@ -50,6 +50,23 @@ export interface Level {
   openings: Opening[];
   items: Item[];
   roof?: RoofSettings;
+  /**
+   * The level's kitchen-wide cabinet look (see cabinetLooks.ts): door
+   * style, color and hardware for every cabinet without its own setting.
+   * Unset choices use the defaults.
+   */
+  kitchen?: KitchenLook;
+}
+
+/** Kitchen-wide cabinet choices; each is the catalog id of a door style, cabinet color swatch, hardware style or finish. */
+export interface KitchenLook {
+  /** Never `glass`: that is only for uppers. */
+  doorStyle?: string;
+  /** Set when uppers take a different style from the rest: glass fronts. */
+  upperDoorStyle?: string;
+  color?: SwatchId;
+  hardware?: string;
+  hardwareFinish?: string;
 }
 
 export interface Corner {

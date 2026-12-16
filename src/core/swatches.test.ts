@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_FLOOR } from './project';
-import { DEFAULT_PAINT, DEFAULT_SIDING, FLOORS, PAINT, SIDING, SWATCH_SETS, swatchById, swatchSetOf } from './swatches';
+import { CABINET_COLORS, DEFAULT_PAINT, DEFAULT_SIDING, FLOORS, PAINT, SIDING, SWATCH_SETS, swatchById, swatchSetOf } from './swatches';
 
 const all = SWATCH_SETS.flatMap((set) => set.groups.flatMap((g) => g.swatches.map((s) => ({ set, swatch: s }))));
 
@@ -35,6 +35,13 @@ describe('swatch sets', () => {
     expect(SIDING.groups[0]!.swatches.length).toBeGreaterThanOrEqual(4);
     expect(SIDING.groups[1]!.swatches.length).toBeGreaterThanOrEqual(3);
     expect(swatchSetOf(DEFAULT_SIDING)).toBe(SIDING);
+  });
+
+  it('offers cabinet colors in paint colors and wood stains', () => {
+    expect(CABINET_COLORS.groups.map((g) => g.name)).toEqual(['Painted', 'Wood stains']);
+    expect(CABINET_COLORS.groups[0]!.swatches.length).toBeGreaterThanOrEqual(6);
+    expect(CABINET_COLORS.groups[1]!.swatches.length).toBeGreaterThanOrEqual(4);
+    expect(swatchSetOf('cab.white')).toBe(CABINET_COLORS);
   });
 
   it('gives every swatch a unique id under its set, a name and an sRGB color', () => {

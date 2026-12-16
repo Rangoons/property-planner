@@ -1,10 +1,12 @@
 // How each catalog item is drawn: simple shapes in one consistent style
 // (SPEC.md §5). Shared by the 3D items and the catalog thumbnails.
 
+import { DEFAULT_CABINET_LOOK, HARDWARE_FINISHES, type CabinetLook, type DoorStyle, type HardwareStyle } from '../core/cabinetLooks';
 import { catalogEntry, type ItemSize } from '../core/catalog';
+import { swatchById } from '../core/swatches';
 
 /** Which color a part takes: from one of the item's options, or a fixed one. */
-export type PartMaterial = 'fabric' | 'wood' | 'color' | 'bedding' | 'metal' | 'carcass' | 'door' | 'toeKick';
+export type PartMaterial = 'fabric' | 'wood' | 'color' | 'bedding' | 'metal' | 'carcass' | 'door' | 'toeKick' | 'hardware' | 'glass';
 
 /**
  * One shape, as fractions of the item's size. x runs across the width
@@ -114,15 +116,14 @@ const MODELS: Record<string, Part[]> = {
 /** A plain box the item's size, for anything without a model. */
 const FALLBACK: Part[] = [box([-0.5, 0.5], [-0.5, 0.5], [0, 1], 'wood')];
 
-/** The parts of an item's model; cabinets are laid out for their size. */
-export function modelParts(catalogId: string, size?: ItemSize): Part[] {
+/** The parts of an item's model; cabinets are laid out for their size and drawn in their look. */
+export function modelParts(catalogId: string, size?: ItemSize, look: CabinetLook = DEFAULT_CABINET_LOOK): Part[] {
   const kind = catalogId.startsWith('cabinet.') ? catalogId.slice('cabinet.'.length) : null;
-  if (kind && size) return cabinetParts(kind, size);
+  if (kind && size) return cabinetParts(kind, size, look);
   return MODELS[catalogId] ?? FALLBACK;
 }
 
-// Cabinets (SPEC.md §4.6): generated for any size. Until door styles land,
-// every cabinet gets plain painted slab doors and drawer fronts with bar pulls.
+// Cabinets (SPEC.md §4.6): generated for any size, door style and hardware.
 
 const INCH = 1 / 12;
 const TOE_KICK_HEIGHT = 4 * INCH;
@@ -133,6 +134,10 @@ const REVEAL = 0.125 * INCH;
 /** Widest a single door gets before the opening takes a pair. */
 const MAX_SINGLE_DOOR = 24 * INCH;
 const DRAWER_HEIGHT = 6 * INCH;
+/** The width of a shaker or raised-panel frame's stiles and rails. */
+const FRAME = 2.25 * INCH;
+/** How far a framed door's panel sits back from its face. */
+const PANEL_RECESS = 0.375 * INCH;
 
 /** One door or drawer front, in feet from the cabinet's left end and from its bottom. */
 interface Front {
@@ -198,51 +203,128 @@ function cabinetFronts(kind: string, size: ItemSize): { fronts: Front[]; toeKick
   }
 }
 
-function cabinetParts(kind: string, size: ItemSize): Part[] {
+/** A box given in feet: x from the cabinet's left end, y from its front (negative is in front of it), z from its bottom. */
+type FeetBox = (x: [number, number], y: [number, number], z: [number, number], material: PartMaterial) => Part;
+
+/**
+ * One door or drawer front in a door style, its face at y = 0. Shaker and
+ * raised-panel fronts are a frame round a recessed panel (raised in the
+ * middle for raised panel); glass fronts put glass in the frame; slab
+ * fronts are flat. Drawer fronts get a narrower frame.
+ */
+function frontParts(at: FeetBox, style: DoorStyle, [x0, x1]: [number, number], [z0, z1]: [number, number]): Part[] {
+  if (style === 'slab') return [at([x0, x1], [0, DOOR_THICKNESS], [z0, z1], 'door')];
+  const frame = Math.min(FRAME, (x1 - x0) / 4, (z1 - z0) / 4);
+  const [ix0, ix1, iz0, iz1] = [x0 + frame, x1 - frame, z0 + frame, z1 - frame];
+  const parts = [
+    at([x0, ix0], [0, DOOR_THICKNESS], [z0, z1], 'door'),
+    at([ix1, x1], [0, DOOR_THICKNESS], [z0, z1], 'door'),
+    at([ix0, ix1], [0, DOOR_THICKNESS], [z0, iz0], 'door'),
+    at([ix0, ix1], [0, DOOR_THICKNESS], [iz1, z1], 'door'),
+  ];
+  if (style === 'glass') return [...parts, at([ix0, ix1], [PANEL_RECESS, PANEL_RECESS + 0.125 * INCH], [iz0, iz1], 'glass')];
+  parts.push(at([ix0, ix1], [PANEL_RECESS, DOOR_THICKNESS], [iz0, iz1], 'door'));
+  if (style === 'raised-panel') {
+    // The raised middle of the panel, a bevel's width in from the frame.
+    const bevel = Math.min(1.25 * INCH, (ix1 - ix0) / 4, (iz1 - iz0) / 4);
+    parts.push(at([ix0 + bevel, ix1 - bevel], [0.125 * INCH, PANEL_RECESS], [iz0 + bevel, iz1 - bevel], 'door'));
+  }
+  return parts;
+}
+
+/** A pull, knob or cup pull centered at (x, z) on a front. A cup pull is for drawers; doors take a knob with it. */
+function hardwareParts(at: FeetBox, style: HardwareStyle, drawer: boolean, x: number, z: number, upright: boolean): Part[] {
+  const kind = style === 'cup-pull' && !drawer ? 'knob' : style;
+  const sized = (across: number, up: number, out: number) =>
+    at([x - across / 2, x + across / 2], [-out, 0], [z - up / 2, z + up / 2], 'hardware');
+  if (kind === 'knob') return [sized(1.25 * INCH, 1.25 * INCH, 1 * INCH)];
+  if (kind === 'cup-pull') return [sized(3.5 * INCH, 1.25 * INCH, 0.75 * INCH)];
+  const [length, thickness] = [4 * INCH, 0.5 * INCH];
+  return [upright ? sized(thickness, length, thickness) : sized(length, thickness, thickness)];
+}
+
+function cabinetParts(kind: string, size: ItemSize, look: CabinetLook): Part[] {
   const { width, depth, height } = size;
   const { fronts, toeKick, pullHigh } = cabinetFronts(kind, size);
   // Feet to fractions of the item's size, with x from the left end and y from the front.
   const fx = (feet: number) => feet / width - 0.5;
   const fy = (feet: number) => feet / depth - 0.5;
   const fz = (feet: number) => feet / height;
+  // Fronts' faces are at the item's front (y = 0); the box starts DOOR_THICKNESS behind them.
+  const at: FeetBox = (x, y, z, material) => box([fx(x[0]), fx(x[1])], [fy(y[0]), fy(y[1])], [fz(z[0]), fz(z[1])], material);
   const bottom = toeKick ? TOE_KICK_HEIGHT : 0;
   const parts: Part[] = [box([-0.5, 0.5], [fy(DOOR_THICKNESS), 0.5], [fz(bottom), 1], 'carcass')];
   if (toeKick) parts.push(box([-0.5, 0.5], [fy(DOOR_THICKNESS + TOE_KICK_DEPTH), 0.5], [0, fz(bottom)], 'toeKick'));
+  // Glass fronts are for uppers; anything else that somehow has them shows shaker.
+  const style = look.doorStyle === 'glass' && kind !== 'upper' ? 'shaker' : look.doorStyle;
   const pullLength = 4 * INCH;
-  const pullSize = 0.5 * INCH;
   for (const front of fronts) {
     const [x0, x1] = [front.x[0] + REVEAL, front.x[1] - REVEAL];
     const [z0, z1] = [Math.max(front.z[0], bottom) + REVEAL, front.z[1] - REVEAL];
-    parts.push(box([fx(x0), fx(x1)], [fy(0), fy(DOOR_THICKNESS)], [fz(z0), fz(z1)], 'door'));
+    parts.push(...frontParts(at, style, [x0, x1], [z0, z1]));
     if (front.pull === 'none') continue;
-    const pullY: [number, number] = [fy(-pullSize), fy(0)];
     if (front.pull === 'drawer') {
-      const mid = (x0 + x1) / 2;
-      const z = (z0 + z1) / 2;
-      parts.push(box([fx(mid - pullLength / 2), fx(mid + pullLength / 2)], pullY, [fz(z - pullSize / 2), fz(z + pullSize / 2)], 'metal'));
+      parts.push(...hardwareParts(at, look.hardware, true, (x0 + x1) / 2, (z0 + z1) / 2, false));
     } else {
-      // Upright bar near the opening edge: low on uppers, high on base doors.
-      const x = front.pull === 'right' ? x1 - 1.5 * INCH : x0 + 1.5 * INCH;
-      const z = kind === 'upper' ? z0 + 2 * INCH : pullHigh ? z1 - 2 * INCH - pullLength : (z0 + z1) / 2 - pullLength / 2;
-      parts.push(box([fx(x - pullSize / 2), fx(x + pullSize / 2)], pullY, [fz(z), fz(z + pullLength)], 'metal'));
+      // Near the opening edge, on the frame: low on uppers, high on base doors.
+      const x = front.pull === 'right' ? x1 - 1.125 * INCH : x0 + 1.125 * INCH;
+      const z = kind === 'upper' ? z0 + 2 * INCH + pullLength / 2 : pullHigh ? z1 - 2 * INCH - pullLength / 2 : (z0 + z1) / 2;
+      parts.push(...hardwareParts(at, look.hardware, false, x, z, true));
     }
   }
   return parts;
 }
 
-const FIXED_COLORS: Record<'bedding' | 'metal' | 'carcass' | 'door' | 'toeKick', string> = {
+const FIXED_COLORS: Record<'bedding' | 'metal' | 'toeKick' | 'glass', string> = {
   bedding: '#f4f2ee',
   metal: '#3a3a3a',
-  // Plain white painted cabinets until cabinet colors land; the box a touch darker so reveals show.
-  carcass: '#d9d5cc',
-  door: '#f2efe8',
   toeKick: '#4a4642',
+  glass: '#c9d8dc',
 };
 
-/** The color of a part, from the item's chosen options (or the catalog defaults). */
-export function partColor(catalogId: string, options: Record<string, string>, material: PartMaterial): string {
+/** Mixes an sRGB hex color toward black by `amount` (0 to 1). */
+function darken(hex: string, amount: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const channel = (shift: number) => Math.round(((n >> shift) & 255) * (1 - amount));
+  return `#${((channel(16) << 16) | (channel(8) << 8) | channel(0)).toString(16).padStart(6, '0')}`;
+}
+
+/** The color of a part, from the item's chosen options (or the catalog defaults), and a cabinet's look. */
+export function partColor(
+  catalogId: string,
+  options: Record<string, string>,
+  material: PartMaterial,
+  look: CabinetLook = DEFAULT_CABINET_LOOK,
+): string {
   if (material in FIXED_COLORS) return FIXED_COLORS[material as keyof typeof FIXED_COLORS];
+  const cabinetColor = () => swatchById(look.color)?.color ?? '#f2efe8';
+  // The box a touch darker than the doors, so reveals show.
+  if (material === 'door') return cabinetColor();
+  if (material === 'carcass') return darken(cabinetColor(), 0.1);
+  if (material === 'hardware') return hardwareFinish(look).color;
   const option = catalogEntry(catalogId)?.options.find((o) => o.id === material);
   const choiceId = options[material] ?? option?.default;
   return option?.choices.find((c) => c.id === choiceId)?.color ?? '#b8a48a';
+}
+
+const hardwareFinish = (look: CabinetLook) => HARDWARE_FINISHES.find((f) => f.id === look.hardwareFinish) ?? HARDWARE_FINISHES[0]!;
+
+/** How a part's surface reflects light, beyond its color. */
+export interface PartSurface {
+  roughness: number;
+  metalness: number;
+  /** Below 1 for see-through parts such as glass. */
+  opacity: number;
+}
+
+export function partSurface(material: PartMaterial, look: CabinetLook = DEFAULT_CABINET_LOOK): PartSurface {
+  if (material === 'hardware') {
+    const finish = hardwareFinish(look);
+    return { roughness: finish.roughness, metalness: finish.metalness, opacity: 1 };
+  }
+  if (material === 'glass') return { roughness: 0.05, metalness: 0, opacity: 0.35 };
+  if (material === 'door' || material === 'carcass') {
+    return { roughness: swatchById(look.color)?.roughness ?? 0.5, metalness: 0, opacity: 1 };
+  }
+  return { roughness: 0.8, metalness: 0, opacity: 1 };
 }

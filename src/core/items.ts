@@ -1,6 +1,7 @@
 // Items: anything placed from the catalog (furniture, cabinets and stairs;
 // appliances later). Placement snapping and what the shell draws.
 
+import { cabinetLook, isCabinet, type CabinetLookView } from './cabinetLooks';
 import { catalogEntry, type CatalogEntry, type ItemSize } from './catalog';
 import { boxIn, fromFrame, overlap, quarterTurns, TOUCH_EPSILON, type Footprint, type Frame } from './footprints';
 import type { Id, Item, Level, Vec2 } from './model';
@@ -30,6 +31,8 @@ export interface ItemView {
   options: Record<string, string>;
   /** For stairs: their steps. */
   stairs?: StairSteps;
+  /** For cabinets: the door style, color and hardware they show. */
+  cabinetLook?: CabinetLookView;
 }
 
 /** Turns degrees into [0, 360). */
@@ -268,5 +271,9 @@ function wallFacing(level: Level, wallIndex: number, center: Vec2): number | nul
 
 /** The level's items as the shell draws them; items with an unknown catalog id are left out. */
 export function itemViews(level: Level, stairRise?: number): ItemView[] {
-  return level.items.map((item) => itemView(item, stairRise)).filter((v): v is ItemView => v !== null);
+  return level.items.flatMap((item) => {
+    const view = itemView(item, stairRise);
+    if (!view) return [];
+    return [isCabinet(item.catalogId) ? { ...view, cabinetLook: cabinetLook(level, item) } : view];
+  });
 }
