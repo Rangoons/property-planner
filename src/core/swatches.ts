@@ -1,6 +1,6 @@
 // Swatch sets (SPEC.md §4.5): the named colors and materials the pickers
 // offer. Static catalog data, not user data: the project stores only swatch
-// ids. Paint and floors live here; siding, countertops and backsplash add
+// ids. Paint, floors and siding live here; countertops and backsplash add
 // their own sets in the same shape.
 
 import type { SwatchId } from './model';
@@ -182,7 +182,80 @@ export const FLOORS: SwatchSet = {
   ],
 };
 
-export const SWATCH_SETS: readonly SwatchSet[] = [PAINT, FLOORS];
+/** Exterior siding: painted and semi-transparent stains, so a little gloss. */
+const SIDING_ROUGHNESS = 0.8;
+
+const siding = (slug: string, name: string, file: string, sizeFeet: number, tint = WHITE, roughness = SIDING_ROUGHNESS): Swatch => ({
+  id: `siding.${slug}`,
+  name,
+  color: tint,
+  texture: { file, sizeFeet },
+  roughness,
+});
+
+// Board and batten: 1 ft boards with battens over the joints, running up the
+// wall. The texture is near white, so each swatch's tint is its color.
+const boardAndBatten = (slug: string, name: string, tint: string) =>
+  siding(`board-batten-${slug}`, name, 'siding-board-and-batten', 4, tint);
+
+export const SIDING: SwatchSet = {
+  id: 'siding',
+  name: 'Siding',
+  groups: [
+    {
+      name: 'Board and batten, painted',
+      swatches: [
+        boardAndBatten('white', 'White', '#f1efe9'),
+        boardAndBatten('cream', 'Cream', '#ece2cb'),
+        boardAndBatten('greige', 'Greige', '#cbc3b5'),
+        boardAndBatten('sage', 'Sage', '#a9b39b'),
+        boardAndBatten('slate-blue', 'Slate blue', '#7d8f9b'),
+        boardAndBatten('charcoal', 'Charcoal', '#4a4c4e'),
+        boardAndBatten('black', 'Black', '#2d2d2c'),
+        boardAndBatten('barn-red', 'Barn red', '#7b3229'),
+      ],
+    },
+    {
+      name: 'Board and batten, stained',
+      swatches: [
+        boardAndBatten('cedar', 'Natural cedar', '#c48a5c'),
+        boardAndBatten('honey', 'Honey', '#d2a468'),
+        boardAndBatten('driftwood', 'Driftwood gray', '#a39c90'),
+        boardAndBatten('walnut', 'Walnut', '#6e4a33'),
+        boardAndBatten('ebony', 'Ebony', '#3b2c24'),
+      ],
+    },
+    {
+      name: 'Horizontal lap',
+      swatches: [
+        siding('lap-white', 'White lap', 'siding-lap', 6.4, '#f1efe9'),
+        siding('lap-gray', 'Gray lap', 'siding-lap', 6.4, '#b9b8b2'),
+        siding('lap-blue', 'Blue lap', 'siding-lap', 6.4, '#8b9ead'),
+        siding('lap-sage', 'Sage lap', 'siding-lap', 6.4, '#a9b39b'),
+      ],
+    },
+    {
+      name: 'Brick',
+      swatches: [
+        siding('brick-red', 'Red brick', 'red-brick', 4.6, WHITE, 0.9),
+        siding('brick-brown', 'Brown brick', 'red-brick', 4.6, '#c8b6a6', 0.9),
+      ],
+    },
+    {
+      name: 'Stucco',
+      swatches: [
+        siding('stucco-white', 'White stucco', 'white-stucco', 6.6, '#f3f0ea', 0.95),
+        siding('stucco-sand', 'Sand stucco', 'white-stucco', 6.6, '#e2d3b8', 0.95),
+        siding('stucco-gray', 'Gray stucco', 'white-stucco', 6.6, '#bdbab4', 0.95),
+      ],
+    },
+  ],
+};
+
+export const SWATCH_SETS: readonly SwatchSet[] = [PAINT, FLOORS, SIDING];
+
+/** Outside wall faces that were never sided show this: white board and batten. */
+export const DEFAULT_SIDING: SwatchId = 'siding.board-batten-white';
 
 /** Wall faces that were never painted show this. */
 export const DEFAULT_PAINT: SwatchId = 'paint.bright-white';

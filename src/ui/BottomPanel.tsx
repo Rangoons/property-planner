@@ -1,7 +1,7 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import { catalogCategory, openingCatalog, type OpeningEntry } from '../core/catalog';
 import type { ToolName } from '../core/editor';
-import { FLOORS, PAINT, type SwatchSet } from '../core/swatches';
+import { FLOORS, PAINT, SIDING, type SwatchSet } from '../core/swatches';
 import { pickItem, selectTool, useEditorQuery } from '../store';
 import { ItemThumbnail } from './ItemThumbnail';
 import { OpeningThumbnail } from './OpeningThumbnail';
@@ -17,16 +17,21 @@ const OPENING_GROUPS: { label: string; entries: OpeningEntry[] }[] = [
 
 type Mode = 'build' | 'decorate';
 
-type DecorateCategory = 'paint' | 'floor' | 'furniture';
+type DecorateCategory = 'paint' | 'floor' | 'siding' | 'furniture';
 
-/** The Decorate catalog's categories. Siding and kitchen come later. */
+/** The Decorate catalog's categories. Kitchen comes later. */
 const DECORATE_CATEGORIES: readonly { id: DecorateCategory; name: string }[] = [
   { id: 'paint', name: PAINT.name },
   { id: 'floor', name: FLOORS.name },
+  { id: 'siding', name: SIDING.name },
   { id: 'furniture', name: 'Furniture' },
 ];
 
-const SWATCH_SETS: Record<Exclude<DecorateCategory, 'furniture'>, SwatchSet> = { paint: PAINT, floor: FLOORS };
+const SWATCH_SETS: Record<Exclude<DecorateCategory, 'furniture'>, SwatchSet> = {
+  paint: PAINT,
+  floor: FLOORS,
+  siding: SIDING,
+};
 
 const BUILD_TOOLS: { tool: ToolName; label: string; icon: ReactNode }[] = [
   {

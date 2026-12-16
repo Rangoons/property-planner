@@ -19,3 +19,12 @@ downloaded as 1K diffuse maps and resized to 512 px JPEGs.
 | poly-wool-herringbone.jpg | [Poly Wool Herringbone](https://polyhaven.com/a/poly_wool_herringbone) | colormass, Rico Cilliers |
 | terracotta-floor-tiles.jpg | [Terracotta Floor Tiles](https://polyhaven.com/a/terracotta_floor_tiles) | Dimitrios Savva |
 | wood-floor.jpg | [Wood Floor](https://polyhaven.com/a/wood_floor) | Dimitrios Savva |
+
+Siding textures:
+
+| File | Source | Authors |
+| --- | --- | --- |
+| red-brick.jpg | [Red Brick](https://polyhaven.com/a/red_brick), Poly Haven, CC0 | Rob Tuytel |
+| siding-lap.jpg | [Exterior Wall Cladding 03](https://polyhaven.com/a/exterior_wall_cladding_03), Poly Haven, CC0; desaturated and lightened so swatches can tint it | Charlotte Baglioni |
+| white-stucco.jpg | [White Stucco](https://polyhaven.com/a/white_stucco), Poly Haven, CC0; desaturated and lightened | Amal Kumar |
+| siding-board-and-batten.jpg | Drawn for this app with an ffmpeg `geq` filter (1 ft boards, battens over the joints, 4 ft square); CC0 | Property Planner |
