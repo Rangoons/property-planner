@@ -2,6 +2,7 @@ import {
   createEditor,
   type Command,
   type Editor,
+  type HitTarget,
   type Queries,
   type ToolEvent,
   type ToolName,
@@ -40,6 +41,11 @@ export function drag(from: Vec2, to: Vec2, ...via: Vec2[]): SessionStep[] {
     { tool: { type: 'pointerMove', point: to } },
     { tool: { type: 'pointerUp', point: to } },
   ];
+}
+
+/** Clicking something in the 3D view. */
+export function click(target: HitTarget): SessionStep {
+  return { tool: { type: 'click', target } };
 }
 
 /** Picking the Room tool and dragging out one rectangle. */

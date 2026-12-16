@@ -423,3 +423,39 @@ button.primary {
   width: 4em;
   text-align: right;
 }
+
+/* Side panel: what's selected, top right. */
+
+.side-panel {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 220px;
+  padding: 14px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.92);
+  box-shadow: 0 2px 12px rgb(0 0 0 / 0.12);
+}
+
+.side-panel h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.side-panel-name {
+  font: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  padding: 4px 6px;
+  border: 1px solid #c9d1d7;
+  border-radius: 6px;
+}
+
+.side-panel-size {
+  margin: 0;
+  color: #55616a;
+}
