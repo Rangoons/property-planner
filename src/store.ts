@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
-import type { Command, Editor, Queries, ToolEvent, ToolName } from './core/editor';
+import type { Command, Editor, Queries, SizeField, ToolEvent, ToolName } from './core/editor';
 import type { Id } from './core/model';
 import { openEditor, startAutosave } from './core/persistence';
 import { createMemoryStorage, type ProjectStorage } from './core/storage';
@@ -82,6 +82,23 @@ export function dispatch(command: Command): void {
 
 export function typeValue(text: string): void {
   editor.typeValue(text);
+}
+
+export function typeSize(field: SizeField, text: string): void {
+  editor.typeSize(field, text);
+}
+
+export function commitSize(): void {
+  editor.commitSize();
+}
+
+export function cancelSize(): void {
+  editor.cancelSize();
+}
+
+/** Whether a left-button drag is moving a wall rather than the camera. */
+export function isDraggingWall(): boolean {
+  return editor.query.isDraggingWall();
 }
 
 export function selectTool(tool: ToolName): void {

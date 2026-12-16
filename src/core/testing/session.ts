@@ -4,6 +4,7 @@ import {
   type Editor,
   type HitTarget,
   type Queries,
+  type SizeField,
   type ToolEvent,
   type ToolName,
 } from '../editor';
@@ -14,6 +15,12 @@ export type SessionStep =
   | { tool: ToolEvent }
   | { selectTool: ToolName }
   | { typed: string }
+  /** Typing into a size field in the side panel. */
+  | { size: SizeField; typed: string }
+  /** Enter in a size field: keeps the size. */
+  | 'enter'
+  /** Escape in a size field: puts things back. */
+  | 'escape'
   | { command: Command }
   | 'undo'
   | 'redo';
@@ -27,6 +34,9 @@ export function sequentialIds() {
 function playStep(editor: Editor, step: SessionStep): void {
   if (step === 'undo') editor.undo();
   else if (step === 'redo') editor.redo();
+  else if (step === 'enter') editor.commitSize();
+  else if (step === 'escape') editor.cancelSize();
+  else if ('size' in step) editor.typeSize(step.size, step.typed);
   else if ('tool' in step) editor.toolEvent(step.tool);
   else if ('selectTool' in step) editor.selectTool(step.selectTool);
   else if ('typed' in step) editor.typeValue(step.typed);

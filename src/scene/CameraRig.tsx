@@ -2,7 +2,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect } from 'react';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { cameraPose, orbit, pan, readWheel, tick, zoomBy } from '../core/camera';
-import { isDrawingToolActive } from '../store';
+import { isDraggingWall, isDrawingToolActive } from '../store';
 import { cameraActions, updateCamera, useCameraStore } from './cameraStore';
 import { toThree } from './coords';
 
@@ -58,7 +58,7 @@ export function CameraRig() {
       if (drag) return;
       const withModifier = event.altKey || event.shiftKey || event.metaKey || event.ctrlKey;
       // A plain left drag draws while a drawing tool (such as Room) is picked.
-      if (event.button === 0 && !withModifier && isDrawingToolActive()) return;
+      if (event.button === 0 && !withModifier && (isDrawingToolActive() || isDraggingWall())) return;
       drag = {
         id: event.pointerId,
         x: event.clientX,
@@ -70,6 +70,11 @@ export function CameraRig() {
 
     const onPointerMove = (event: PointerEvent) => {
       if (!drag || event.pointerId !== drag.id) return;
+      // A press on the selected wall drags the wall, whichever listener heard it first.
+      if (!drag.orbit && isDraggingWall()) {
+        drag = null;
+        return;
+      }
       const dx = event.clientX - drag.x;
       const dy = event.clientY - drag.y;
       drag.x = event.clientX;

@@ -88,7 +88,41 @@ class WallGraph {
     this.walls.splice(this.walls.indexOf(wall), 1, first, second);
   }
 
-  addSegment(a: Vec2, b: Vec2, thickness: number): void {
+  /** Moves corners to new positions, merging any that land on another corner. */
+  moveCorners(moves: ReadonlyMap<Id, Vec2>): void {
+    this.corners = this.corners.map((c) => {
+      const to = moves.get(c.id);
+      return to ? { ...c, position: { ...to } } : c;
+    });
+    for (const id of moves.keys()) {
+      const position = this.position(id);
+      const other = this.corners.find((c) => c.id !== id && samePoint(c.position, position));
+      if (!other) continue;
+      this.corners = this.corners.filter((c) => c.id !== id);
+      const renamed = this.walls.map((w) => ({
+        ...w,
+        start: w.start === id ? other.id : w.start,
+        end: w.end === id ? other.id : w.end,
+      }));
+      this.walls = renamed.filter(
+        (w, i) =>
+          w.start !== w.end &&
+          !renamed.slice(0, i).some((u) => (u.start === w.start && u.end === w.end) || (u.start === w.end && u.end === w.start)),
+      );
+    }
+  }
+
+  /** Drops corners no wall uses. */
+  dropLooseCorners(): void {
+    const used = new Set(this.walls.flatMap((w) => [w.start, w.end]));
+    this.corners = this.corners.filter((c) => used.has(c.id));
+  }
+
+  /**
+   * Adds walls from a to b, split wherever they meet other walls. With a
+   * `template`, the first piece keeps its id and every piece its finishes.
+   */
+  addSegment(a: Vec2, b: Vec2, thickness: number, template?: Wall): void {
     if (samePoint(a, b)) return;
     const stops: Vec2[] = [a, b];
 
@@ -110,13 +144,19 @@ class WallGraph {
       .sort((x, y) => x.t - y.t)
       .filter((stop, i, all) => i === 0 || !samePoint(stop.point, all[i - 1]!.point));
 
+    let keepId = template?.id;
     for (let i = 0; i + 1 < ordered.length; i++) {
       const start = this.cornerAt(ordered[i]!.point);
       const end = this.cornerAt(ordered[i + 1]!.point);
       const exists = this.walls.some(
         (w) => (w.start === start && w.end === end) || (w.start === end && w.end === start),
       );
-      if (!exists) this.walls.push({ id: this.newId(), start, end, thickness, left: {}, right: {} });
+      if (exists) continue;
+      const finishes = template
+        ? { ...template, left: { ...template.left }, right: { ...template.right } }
+        : { left: {}, right: {} };
+      this.walls.push({ ...finishes, id: keepId ?? this.newId(), start, end, thickness });
+      keepId = undefined;
     }
   }
 }
@@ -135,6 +175,142 @@ export function addRectangleWalls(level: Level, from: Vec2, to: Vec2, newId: IdG
   const graph = new WallGraph(level, newId);
   loop.forEach((point, i) => graph.addSegment(point, loop[(i + 1) % loop.length]!, DEFAULT_WALL_THICKNESS));
   return { ...level, corners: graph.corners, walls: graph.walls };
+}
+
+/** Shorter walls than this are not made, by drawing or by stretching. */
+export const MIN_WALL_LENGTH = 0.5;
+
+const add = (a: Vec2, b: Vec2): Vec2 => ({ x: a.x + b.x + 0, y: a.y + b.y + 0 });
+const dot = (a: Vec2, b: Vec2) => a.x * b.x + a.y * b.y;
+const unit = (d: Vec2): Vec2 => {
+  const len = Math.hypot(d.x, d.y);
+  return { x: d.x / len, y: d.y / len };
+};
+
+function wallDirection(level: Level, wall: Wall): Vec2 {
+  return unit(sub(cornerPosition(level, wall.end), cornerPosition(level, wall.start)));
+}
+
+/** A wall edit's result, with the walls that moved, to highlight in a preview. */
+export interface WallMove {
+  level: Level;
+  moved: Id[];
+}
+
+/** The unit vector square to a wall, to the left of its start→end direction. */
+export function wallNormal(level: Level, wallId: Id): Vec2 {
+  const wall = level.walls.find((w) => w.id === wallId);
+  if (!wall) throw new Error(`Wall ${wallId} not found`);
+  const d = wallDirection(level, wall);
+  return { x: -d.y + 0, y: d.x + 0 };
+}
+
+/**
+ * Moves corners by `offset`, then lays `movedWalls` (already taken out of
+ * the level) back between their moved ends, and joins each corner in
+ * `stays` to where it would have moved with a new wall. Null if a wall
+ * left attached to a moving corner would get too short or turn around.
+ */
+function shift(
+  level: Level,
+  movedWalls: readonly Wall[],
+  moves: ReadonlySet<Id>,
+  stays: ReadonlySet<Id>,
+  offset: Vec2,
+  thickness: number,
+  newId: IdGenerator,
+): Level | null {
+  const movedIds = new Set(movedWalls.map((w) => w.id));
+  for (const wall of level.walls) {
+    if (movedIds.has(wall.id)) continue;
+    const startMoves = moves.has(wall.start);
+    if (startMoves === moves.has(wall.end)) continue;
+    const before = sub(cornerPosition(level, wall.end), cornerPosition(level, wall.start));
+    const after = startMoves ? sub(before, offset) : add(before, offset);
+    if (Math.hypot(after.x, after.y) < MIN_WALL_LENGTH - EPSILON || dot(before, after) <= EPSILON) return null;
+  }
+
+  const graph = new WallGraph(level, newId);
+  graph.walls = graph.walls.filter((w) => !movedIds.has(w.id));
+  graph.moveCorners(new Map([...moves].map((id) => [id, add(cornerPosition(level, id), offset)])));
+  for (const wall of movedWalls) {
+    const a = add(cornerPosition(level, wall.start), offset);
+    const b = add(cornerPosition(level, wall.end), offset);
+    graph.addSegment(a, b, wall.thickness, wall);
+  }
+  for (const id of stays) {
+    const position = cornerPosition(level, id);
+    graph.addSegment(add(position, offset), position, thickness);
+  }
+  graph.dropLooseCorners();
+  return { ...level, corners: graph.corners, walls: graph.walls };
+}
+
+const withMoved = (next: Level | null, moved: readonly Id[]): WallMove | null =>
+  next && { level: next, moved: moved.filter((id) => next.walls.some((w) => w.id === id)) };
+
+/**
+ * Slides walls that lie along one straight line sideways by `offset`.
+ * Walls attached at their corners stretch to follow, so a room on the
+ * other side of a moved wall grows or shrinks. Where a wall carries on in
+ * line past a moved end, that corner stays put and a short new wall joins
+ * it to the moved end. Returns null if the move would squash or turn
+ * around an attached wall.
+ */
+export function moveWalls(level: Level, wallIds: readonly Id[], offset: Vec2, newId: IdGenerator): WallMove | null {
+  const movedWalls = level.walls.filter((w) => wallIds.includes(w.id));
+  const first = movedWalls[0];
+  if (!first) return null;
+  if (Math.hypot(offset.x, offset.y) < EPSILON) return { level, moved: movedWalls.map((w) => w.id) };
+  const line = wallDirection(level, first);
+  const movedIds = new Set(movedWalls.map((w) => w.id));
+  const inLine = (wall: Wall) => Math.abs(cross(wallDirection(level, wall), line)) < EPSILON;
+  const corners = new Set(movedWalls.flatMap((w) => [w.start, w.end]));
+  const stays = new Set(
+    [...corners].filter((id) =>
+      level.walls.some((w) => !movedIds.has(w.id) && (w.start === id || w.end === id) && inLine(w)),
+    ),
+  );
+  const moves = new Set([...corners].filter((id) => !stays.has(id)));
+  return withMoved(shift(level, movedWalls, moves, stays, offset, first.thickness, newId), [...movedIds]);
+}
+
+/**
+ * Changes a wall's length by moving one end along it: the east end, or
+ * for a wall running north–south, the south end (the right or bottom end
+ * in top view). Walls square to it at that end slide along with it, as
+ * `moveWalls` does; otherwise just that end moves. Returns null if the
+ * length doesn't fit.
+ */
+export function setWallLength(level: Level, wallId: Id, length: number, newId: IdGenerator): WallMove | null {
+  const wall = level.walls.find((w) => w.id === wallId);
+  if (!wall) return null;
+  const start = cornerPosition(level, wall.start);
+  const end = cornerPosition(level, wall.end);
+  const endMoves = Math.abs(start.x - end.x) < EPSILON ? end.y < start.y : end.x > start.x;
+  const [fixed, moving] = endMoves ? [start, end] : [end, start];
+  const movingId = endMoves ? wall.end : wall.start;
+  const along = unit(sub(moving, fixed));
+  const change = length - Math.hypot(moving.x - fixed.x, moving.y - fixed.y);
+  const offset = { x: along.x * change, y: along.y * change };
+  if (Math.abs(change) < EPSILON) return { level, moved: [wallId] };
+
+  const square = level.walls.filter(
+    (w) => w !== wall && (w.start === movingId || w.end === movingId) && Math.abs(dot(wallDirection(level, w), along)) < EPSILON,
+  );
+  if (square.length) {
+    return moveWalls(level, square.map((w) => w.id), offset, newId);
+  }
+  return withMoved(shift(level, [], new Set([movingId]), new Set(), offset, wall.thickness, newId), [wallId]);
+}
+
+/** The walls that make up one side of a level's room: east (`+x`) or south (`-y`). */
+export function roomSide(level: Level, wallIds: readonly Id[], side: 'east' | 'south'): Id[] {
+  const walls = level.walls.filter((w) => wallIds.includes(w.id));
+  const ends = (w: Wall) => [cornerPosition(level, w.start), cornerPosition(level, w.end)];
+  const coordinate = (q: Vec2) => (side === 'east' ? q.x : -q.y);
+  const edge = Math.max(...walls.flatMap(ends).map(coordinate));
+  return walls.filter((w) => ends(w).every((q) => Math.abs(coordinate(q) - edge) < EPSILON)).map((w) => w.id);
 }
 
 /** Removes walls, with any corners and openings left without a wall. */
@@ -160,7 +336,8 @@ export function addWall(level: Level, from: Vec2, to: Vec2, newId: IdGenerator):
   return { ...level, corners: graph.corners, walls: graph.walls };
 }
 
-const snapLength = (n: number) => Math.round(n / GRID_SIZE) * GRID_SIZE + 0;
+/** Rounds a length to the grid. */
+export const snapLength = (n: number) => Math.round(n / GRID_SIZE) * GRID_SIZE + 0;
 
 /** The eight wall directions, counterclockwise from +x, 45° apart. */
 const DIRECTIONS: Vec2[] = [

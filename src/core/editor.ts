@@ -14,9 +14,26 @@ import {
   type SetupState,
   type SetupStep,
 } from './setup';
-import { formatLength, snapToGrid } from './units';
+import { formatArea, formatLength, parseLength, snapToGrid } from './units';
 import { cutawayWalls, roomFloors, roomLabels, roomSize, syncRooms, type RoomFloor, type RoomLabel } from './rooms';
-import { addRectangleWalls, addWall, removeWalls, snapWallPoint, wallLength, wallSolids, type WallSolid } from './walls';
+import {
+  addRectangleWalls,
+  addWall,
+  MIN_WALL_LENGTH,
+  moveWalls,
+  removeWalls,
+  roomSide,
+  setWallLength,
+  snapLength,
+  snapWallPoint,
+  wallLength,
+  wallNormal,
+  wallSolids,
+  type WallMove,
+  type WallSolid,
+} from './walls';
+
+export { MIN_WALL_LENGTH };
 
 /**
  * What a click in the 3D view landed on, found by the shell's raycast.
@@ -29,7 +46,8 @@ export type HitTarget =
 
 /** A pointer action from the shell, already turned into plan coordinates (feet). */
 export type ToolEvent =
-  | { type: 'pointerDown'; point: Vec2 }
+  /** `target` is what the press landed on; with the Select tool, a press on the selected wall starts dragging it. */
+  | { type: 'pointerDown'; point: Vec2; target?: HitTarget }
   | { type: 'pointerMove'; point: Vec2 }
   | { type: 'pointerUp'; point: Vec2 }
   /** A click (press and release without a drag) on something in the 3D view. */
@@ -42,8 +60,30 @@ export type Selection = { kind: 'wall'; id: Id } | { kind: 'room'; id: Id };
 export type SelectionView =
   /** `size` is the wall's length, e.g. `12' 6"`. */
   | { kind: 'wall'; id: Id; size: string }
-  /** `size` is the room's inside width × length, e.g. `12' × 10'`. */
-  | { kind: 'room'; id: Id; name: string; size: string };
+  /**
+   * `size` is a rectangular room's inside width (along x) and length
+   * (along y), e.g. `12' 6"`; null for a room of any other shape.
+   */
+  | { kind: 'room'; id: Id; name: string; area: string; size: { width: string; length: string } | null };
+
+/**
+ * A size field in the side panel: a selected wall's length, or a selected
+ * rectangular room's inside width (along x) or length (along y).
+ */
+export type SizeField = 'wallLength' | 'roomWidth' | 'roomLength';
+
+/** A size being typed in the side panel. */
+export interface SizeEdit {
+  field: SizeField;
+  text: string;
+  /** A gentle message when the text isn't a size or the size doesn't fit; null when it previews. */
+  error: string | null;
+}
+
+/** Shown when typed text isn't a size. */
+export const NOT_A_SIZE = `Try a size like 12' 6" or 150"`;
+/** Shown when a typed size would squash a wall. */
+export const SIZE_DOES_NOT_FIT = `That size doesn't fit here`;
 
 /** The tools in the bottom panel. `select` is the default. */
 export type ToolName = 'select' | 'room' | 'wall';
@@ -143,6 +183,15 @@ export interface Queries {
    * camera's side of a room they border.
    */
   cutawayWalls(facing: Vec2, levelId?: Id): Id[];
+  /** Whether a wall is being dragged, so the shell leaves the camera alone. */
+  isDraggingWall(): boolean;
+  /** The size being typed in the side panel, or null. */
+  sizeEdit(): SizeEdit | null;
+  /**
+   * The walls a size being typed, or a wall being dragged, moves in the
+   * preview. Empty when nothing is previewed.
+   */
+  movingWalls(): Id[];
   canUndo(): boolean;
   canRedo(): boolean;
 }
@@ -154,14 +203,18 @@ export interface Editor {
   toolEvent(event: ToolEvent): void;
   /** A size or value typed by the user, such as `12' 6"`. */
   typeValue(text: string): void;
+  /**
+   * Text typed into a size field for the selection. A size previews at
+   * once; `commitSize` (Enter) keeps it and `cancelSize` (Escape) drops it.
+   */
+  typeSize(field: SizeField, text: string): void;
+  commitSize(): void;
+  cancelSize(): void;
   /** Called after every change. Returns an unsubscribe function. */
   subscribe(listener: () => void): () => void;
   undo(): void;
   redo(): void;
 }
-
-/** Shorter drags than this make no wall. */
-export const MIN_WALL_LENGTH = 0.5;
 
 /** How many changes can be undone. */
 export const HISTORY_LIMIT = 200;
@@ -191,6 +244,13 @@ export function createEditor(options: EditorOptions = {}): Editor {
   const listeners = new Set<() => void>();
   let activeTool: ToolName = 'select';
   let drag: { from: Vec2; to: Vec2 } | null = null;
+  /** A press on the selected wall, with the Select tool. */
+  let wallDrag: { wallId: Id; from: Vec2 } | null = null;
+  let sizeEdit: SizeEdit | null = null;
+  /** A change shown but not yet made: a size being typed or a wall being dragged. */
+  let preview: { project: Project; movingWalls: Id[] } | null = null;
+  /** The project to draw: the preview, if any. */
+  const shown = () => preview?.project ?? state.project;
 
   const notify = () => {
     for (const listener of listeners) listener();
@@ -211,6 +271,10 @@ export function createEditor(options: EditorOptions = {}): Editor {
       past = [...past.slice(-(HISTORY_LIMIT - 1)), state.project];
       future = [];
     }
+    if (next.project !== state.project || next.selection !== state.selection) {
+      sizeEdit = null;
+      preview = null;
+    }
     state = next;
     return true;
   };
@@ -218,8 +282,9 @@ export function createEditor(options: EditorOptions = {}): Editor {
   const run = (command: Command): boolean => commit(applyCommand(state, command, newId));
 
   const activePlan = (): Plan => {
-    const plan = state.project.plans.find((p) => p.id === state.project.activePlanId);
-    if (!plan) throw new Error(`Active plan ${state.project.activePlanId} not found`);
+    const project = shown();
+    const plan = project.plans.find((p) => p.id === project.activePlanId);
+    if (!plan) throw new Error(`Active plan ${project.activePlanId} not found`);
     return plan;
   };
 
@@ -272,6 +337,9 @@ export function createEditor(options: EditorOptions = {}): Editor {
     roomLabels: (levelId) => roomLabels(levelById(levelId)),
     roomFloors: (levelId) => roomFloors(levelById(levelId)),
     cutawayWalls: (facing, levelId) => cutawayWalls(levelById(levelId), facing),
+    isDraggingWall: () => wallDrag !== null,
+    sizeEdit: () => sizeEdit,
+    movingWalls: () => preview?.movingWalls ?? [],
     canUndo: () => past.length > 0,
     canRedo: () => future.length > 0,
   };
@@ -281,7 +349,10 @@ export function createEditor(options: EditorOptions = {}): Editor {
       if (activeTool === 'select' && commit({ ...state, selection: selectionOf(event.target) })) notify();
       return;
     }
-    if (activeTool === 'select') return;
+    if (activeTool === 'select') {
+      dragSelectedWall(event);
+      return;
+    }
     const point =
       activeTool === 'wall'
         ? snapWallPoint(query.groundLevel(), drag?.from ?? null, event.point)
@@ -307,7 +378,71 @@ export function createEditor(options: EditorOptions = {}): Editor {
     notify();
   };
 
+  /** Slides the selected wall sideways with the pointer, in grid steps, previewing until release. */
+  const dragSelectedWall = (event: Exclude<ToolEvent, { type: 'click' }>) => {
+    if (event.type === 'pointerDown') {
+      const selection = state.selection;
+      const target = event.target;
+      if (target?.kind !== 'wall' || selection?.kind !== 'wall' || selection.id !== target.wallId) return;
+      wallDrag = { wallId: target.wallId, from: event.point };
+      sizeEdit = null;
+      preview = null;
+      notify();
+      return;
+    }
+    if (!wallDrag) return;
+    if (event.type === 'pointerUp') {
+      const project = preview?.project;
+      wallDrag = null;
+      preview = null;
+      if (project) commit({ ...state, project });
+      notify();
+      return;
+    }
+    // Measured against the wall as it was when the drag began.
+    const level = groundLevelOf(state.project);
+    const wall = level.walls.find((w) => w.id === wallDrag?.wallId);
+    if (!wall) return;
+    const normal = wallNormal(level, wall.id);
+    const along = snapLength((event.point.x - wallDrag.from.x) * normal.x + (event.point.y - wallDrag.from.y) * normal.y);
+    if (along === 0) {
+      if (!preview) return;
+      preview = null;
+    } else {
+      const move = moveWalls(level, [wall.id], { x: normal.x * along + 0, y: normal.y * along + 0 }, newId);
+      if (!move) return; // Stay at the last place the wall fit.
+      preview = { project: editWalls(state.project, level.id, newId, () => move.level), movingWalls: move.moved };
+    }
+    notify();
+  };
+
+  const typeSize = (field: SizeField, text: string) => {
+    const selection = state.selection;
+    if (!selection || (field === 'wallLength') !== (selection.kind === 'wall')) return;
+    sizeEdit = { field, text, error: null };
+    preview = null;
+    const feet = parseLength(text);
+    if (feet === null) {
+      sizeEdit.error = NOT_A_SIZE;
+    } else {
+      const level = query.groundLevel();
+      const change = resize(level, selection.id, field, feet, newId);
+      if (change) {
+        preview = {
+          project: editWalls(state.project, level.id, newId, () => change.level),
+          movingWalls: change.moved,
+        };
+      } else {
+        sizeEdit.error = SIZE_DOES_NOT_FIT;
+      }
+    }
+    notify();
+  };
+
   const restore = (project: Project) => {
+    sizeEdit = null;
+    preview = null;
+    wallDrag = null;
     state = { ...state, project };
     // Drop a selection that the undo or redo took away.
     if (state.selection && !query.selection()) state = { ...state, selection: null };
@@ -324,12 +459,31 @@ export function createEditor(options: EditorOptions = {}): Editor {
       if (tool === activeTool) return;
       activeTool = tool;
       drag = null;
+      wallDrag = null;
+      sizeEdit = null;
+      preview = null;
       if (tool !== 'select') state = { ...state, selection: null };
       notify();
     },
     toolEvent,
     typeValue(text) {
       if (commit(applyTypedValue(state, text))) notify();
+    },
+    typeSize,
+    commitSize() {
+      if (!sizeEdit) return;
+      if (!preview) return; // Leave the message up until the text is fixed.
+      const project = preview.project;
+      preview = null;
+      sizeEdit = null;
+      commit({ ...state, project });
+      notify();
+    },
+    cancelSize() {
+      if (!sizeEdit && !preview) return;
+      sizeEdit = null;
+      preview = null;
+      notify();
     },
     subscribe(listener) {
       listeners.add(listener);
@@ -463,6 +617,28 @@ function applyTypedValue(state: State, text: string): State {
   return state;
 }
 
+/**
+ * Sets a size of a wall or room, moving the walls the rule picks: the east
+ * wall for a room's width, the south wall for its length, and the east (or
+ * south) end of a wall. Null when the size doesn't fit.
+ */
+function resize(
+  level: Level,
+  id: Id,
+  field: SizeField,
+  feet: number,
+  newId: IdGenerator,
+): WallMove | null {
+  if (field === 'wallLength') return setWallLength(level, id, feet, newId);
+  const size = roomSize(level, id);
+  const room = level.rooms.find((r) => r.id === id);
+  if (!size || !room) return null;
+  const east = field === 'roomWidth';
+  const change = east ? feet - size.width : feet - size.length;
+  const side = roomSide(level, room.wallIds, east ? 'east' : 'south');
+  return moveWalls(level, side, east ? { x: change, y: 0 } : { x: 0, y: -change }, newId);
+}
+
 function selectionOf(target: HitTarget): Selection | null {
   switch (target.kind) {
     case 'wall':
@@ -480,10 +656,16 @@ function selectionView(level: Level, selection: Selection): SelectionView | null
     const length = wallLength(level, selection.id);
     return length === null ? null : { kind: 'wall', id: selection.id, size: formatLength(length) };
   }
-  const room = level.rooms.find((r) => r.id === selection.id);
+  const label = roomLabels(level).find((r) => r.roomId === selection.id);
+  if (!label) return null;
   const size = roomSize(level, selection.id);
-  if (!room || !size) return null;
-  return { kind: 'room', id: room.id, name: room.name, size: `${formatLength(size.width)} × ${formatLength(size.length)}` };
+  return {
+    kind: 'room',
+    id: label.roomId,
+    name: label.name,
+    area: formatArea(label.area),
+    size: size && { width: formatLength(size.width), length: formatLength(size.length) },
+  };
 }
 
 function roomPreview(from: Vec2, to: Vec2): RoomToolPreview {
@@ -496,6 +678,13 @@ function roomPreview(from: Vec2, to: Vec2): RoomToolPreview {
 function wallPreview(from: Vec2, to: Vec2): WallToolPreview {
   const length = Math.hypot(to.x - from.x, to.y - from.y);
   return { from, to, length, label: formatLength(length) };
+}
+
+function groundLevelOf(project: Project): Level {
+  const plan = project.plans.find((p) => p.id === project.activePlanId);
+  const level = plan?.levels.find((l) => l.id === plan.groundLevelId);
+  if (!level) throw new Error('Ground level of the active plan not found');
+  return level;
 }
 
 function levelWith(project: Project, test: (level: Level) => boolean): Level | undefined {
