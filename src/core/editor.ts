@@ -16,7 +16,7 @@ import {
   type SetupStep,
 } from './setup';
 import { formatArea, formatLength, parseLength, snapToGrid } from './units';
-import { cutawayWalls, roomFloors, roomLabels, roomSize, roomWallFaces, syncRooms, type RoomFloor, type RoomLabel } from './rooms';
+import { cutawayWalls, outsideWallFaces, roomFloors, roomLabels, roomSize, roomWallFaces, syncRooms, type OutsideFace, type RoomFloor, type RoomLabel } from './rooms';
 import { catalogEntry, defaultOptions } from './catalog';
 import { itemSize, itemView, itemViews, normalizeRotation, snapItemPosition, type ItemView } from './items';
 import {
@@ -33,7 +33,7 @@ import {
   addWall,
   MIN_WALL_LENGTH,
   moveWalls,
-  paintWallFaces,
+  finishWallFaces,
   removeWalls,
   roomSide,
   setWallLength,
@@ -108,13 +108,13 @@ export const NOT_A_SIZE = `Try a size like 12' 6" or 150"`;
 export const SIZE_DOES_NOT_FIT = `That size doesn't fit here`;
 
 /**
- * The tools in the bottom panel. `select` is the default. `paint` and
- * `floor` apply the picked swatch to what is clicked.
+ * The tools in the bottom panel. `select` is the default. `paint`, `floor`
+ * and `siding` apply the picked swatch to what is clicked.
  */
-export type ToolName = 'select' | 'room' | 'wall' | 'paint' | 'floor';
+export type ToolName = 'select' | 'room' | 'wall' | 'paint' | 'floor' | 'siding';
 
 /** The tools that apply a swatch, named after the swatch set they use. */
-const SWATCH_TOOLS = { paint: 'paint', floor: 'floor' } as const satisfies Record<string, ToolName>;
+const SWATCH_TOOLS = { paint: 'paint', floor: 'floor', siding: 'siding' } as const satisfies Record<string, ToolName>;
 
 /** The active tool: one from the bottom panel, or `place` while an item picked from the catalog is being placed. */
 export type ActiveTool = ToolName | 'place';
@@ -171,6 +171,10 @@ export type Command =
   /** Paints one wall face: an accent wall. */
   | { type: 'paintWall'; face: WallFace; paint: SwatchId }
   | { type: 'setFloor'; roomId: Id; floor: SwatchId }
+  /** Sides every outside wall face of a level (SPEC.md §4.5), replacing any single-wall siding. */
+  | { type: 'sideLevel'; levelId: Id; siding: SwatchId }
+  /** Sides one outside wall face. Does nothing to a face that borders a room. */
+  | { type: 'sideWall'; face: WallFace; siding: SwatchId }
   /** A catalog item, at an exact position (the tool snaps before sending this). */
   | { type: 'placeItem'; levelId: Id; catalogId: string; position: Vec2; rotationDeg: number; itemId?: Id }
   | { type: 'moveItem'; itemId: Id; position: Vec2 }
@@ -236,6 +240,11 @@ export interface Queries {
   roomFloors(levelId?: Id): RoomFloor[];
   /** Name and area labels for the rooms of a level (the ground level by default). */
   roomLabels(levelId?: Id): RoomLabel[];
+  /**
+   * The outside wall faces of a level (the ground level by default): those
+   * that don't border any room, with the siding each shows.
+   */
+  outsideWallFaces(levelId?: Id): OutsideFace[];
   /** Room area per level of the active plan, compared with another plan when given. */
   areaSummary(comparePlanId?: Id): AreaSummary;
   /**
@@ -436,6 +445,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     wallSolids: (levelId) => wallSolids(levelById(levelId)),
     roomLabels: (levelId) => roomLabels(levelById(levelId)),
     roomFloors: (levelId) => roomFloors(levelById(levelId)),
+    outsideWallFaces: (levelId) => outsideWallFaces(levelById(levelId)),
     areaSummary: (comparePlanId) =>
       areaSummary(activePlan(), state.project.plans.find((p) => p.id === comparePlanId)),
     cutawayWalls: (facing, levelId) => cutawayWalls(levelById(levelId), facing),
@@ -531,13 +541,26 @@ export function createEditor(options: EditorOptions = {}): Editor {
         const accent = justThisWall || event.modifier === true;
         if (run({ type: accent ? 'paintWall' : 'paintRoom', face, paint: picked.paint })) notify();
       }
+      if (activeTool === 'siding' && picked.siding && target.kind === 'wall') {
+        const face = { wallId: target.wallId, side: target.face };
+        const level = activeLevels(state.project).find((l) => l.walls.some((w) => w.id === face.wallId));
+        const one = justThisWall || event.modifier === true;
+        const command: Command | null = !level
+          ? null
+          : one
+            ? { type: 'sideWall', face, siding: picked.siding }
+            : isOutsideFace(level, face)
+              ? { type: 'sideLevel', levelId: level.id, siding: picked.siding }
+              : null;
+        if (command && run(command)) notify();
+      }
       if (activeTool === 'floor' && picked.floor && target.kind === 'room') {
         if (run({ type: 'setFloor', roomId: target.roomId, floor: picked.floor })) notify();
       }
       return;
     }
-    // The paint and floor tools act only on clicks.
-    if (activeTool === 'paint' || activeTool === 'floor') return;
+    // The swatch tools act only on clicks.
+    if (activeTool in SWATCH_TOOLS) return;
     if (activeTool === 'place') {
       placeEvent(event);
       notify();
@@ -887,7 +910,25 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
       return withProject(
         editActiveLevel(project, (l) => l.walls.some((w) => w.id === face.wallId), (level) => {
           const faces = command.type === 'paintRoom' ? (roomWallFaces(level, face) ?? [face]) : [face];
-          return paintWallFaces(level, faces, command.paint);
+          return finishWallFaces(level, faces, 'paint', command.paint);
+        }),
+      );
+    }
+    case 'sideLevel':
+    case 'sideWall': {
+      if (swatchSetOf(command.siding)?.id !== 'siding') return state;
+      const test =
+        command.type === 'sideLevel'
+          ? (l: Level) => l.id === command.levelId
+          : (l: Level) => l.walls.some((w) => w.id === command.face.wallId);
+      return withProject(
+        editActiveLevel(project, test, (level) => {
+          const { face } = command.type === 'sideWall' ? command : { face: null };
+          // A face already showing the siding (perhaps by default) is left as it is.
+          const faces = outsideWallFaces(level).filter(
+            (f) => f.siding !== command.siding && (!face || (f.wallId === face.wallId && f.side === face.side)),
+          );
+          return finishWallFaces(level, faces, 'siding', command.siding);
         }),
       );
     }
@@ -1052,6 +1093,10 @@ function mapLevels(project: Project, edit: (level: Level) => Level): Project {
  * share level ids, so they are left alone. Returns the same project if
  * nothing changed.
  */
+function isOutsideFace(level: Level, face: WallFace): boolean {
+  return outsideWallFaces(level).some((f) => f.wallId === face.wallId && f.side === face.side);
+}
+
 function editActiveLevel(project: Project, test: (level: Level) => boolean, edit: (level: Level) => Level): Project {
   const plan = project.plans.find((p) => p.id === project.activePlanId);
   const level = plan?.levels.find(test);

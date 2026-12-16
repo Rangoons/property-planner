@@ -504,18 +504,23 @@ export function shownWalls(solids: readonly WallSolid[], mode: WallMode, cutaway
   });
 }
 
-/** Sets the paint on wall faces. */
-export function paintWallFaces(level: Level, faces: readonly WallFace[], paint: SwatchId): Level {
+/** Sets one kind of finish (paint or siding) on wall faces. */
+export function finishWallFaces(
+  level: Level,
+  faces: readonly WallFace[],
+  finish: 'paint' | 'siding',
+  swatch: SwatchId,
+): Level {
   const sides = new Map<Id, Set<WallSide>>();
   for (const { wallId, side } of faces) sides.set(wallId, (sides.get(wallId) ?? new Set()).add(side));
   let changed = false;
   const walls = level.walls.map((wall) => {
-    const paintSides = sides.get(wall.id);
-    if (!paintSides) return wall;
+    const faceSides = sides.get(wall.id);
+    if (!faceSides) return wall;
     let next = wall;
-    for (const side of paintSides) {
-      if (next[side].paint === paint) continue;
-      next = { ...next, [side]: { ...next[side], paint } };
+    for (const side of faceSides) {
+      if (next[side][finish] === swatch) continue;
+      next = { ...next, [side]: { ...next[side], [finish]: swatch } };
     }
     if (next !== wall) changed = true;
     return next;

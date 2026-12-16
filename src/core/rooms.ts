@@ -5,6 +5,7 @@
 import { centroid, EPSILON, inset, overlapArea, signedArea, simplify, type TaggedPoint } from './geometry';
 import type { Id, Level, Room, SwatchId, Vec2, Wall, WallFace, WallSide } from './model';
 import { DEFAULT_FLOOR, type IdGenerator } from './project';
+import { DEFAULT_SIDING } from './swatches';
 import { formatArea } from './units';
 
 interface Face {
@@ -234,4 +235,25 @@ export function roomWallFaces(level: Level, face: WallFace): WallFace[] | null {
     if (sides.some((s) => s.wallId === face.wallId && s.side === face.side)) return sides;
   }
   return null;
+}
+
+/** An outside wall face and the siding it shows. */
+export interface OutsideFace extends WallFace {
+  /** The face's own siding, or the default for one never sided. */
+  siding: SwatchId;
+}
+
+/**
+ * The outside wall faces of a level: those that don't border any room, in
+ * wall order, left before right.
+ */
+export function outsideWallFaces(level: Level): OutsideFace[] {
+  const roomSides = new Set(
+    roomFaces(level).flatMap(({ face }) => face.wallIds.map((wallId, i) => `${wallId}:${face.sides[i]}`)),
+  );
+  return level.walls.flatMap((wall) =>
+    (['left', 'right'] as const)
+      .filter((side) => !roomSides.has(`${wall.id}:${side}`))
+      .map((side) => ({ wallId: wall.id, side, siding: wall[side].siding ?? DEFAULT_SIDING })),
+  );
 }
