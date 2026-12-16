@@ -3,13 +3,15 @@
 // room keeps its id, name and finishes.
 
 import { centroid, EPSILON, inset, overlapArea, signedArea, simplify, type TaggedPoint } from './geometry';
-import type { Id, Level, Room, Vec2, Wall } from './model';
+import type { Id, Level, Room, SwatchId, Vec2, Wall, WallFace, WallSide } from './model';
 import { DEFAULT_FLOOR, type IdGenerator } from './project';
 import { formatArea } from './units';
 
 interface Face {
   /** The walls around the face, counterclockwise. */
   wallIds: Id[];
+  /** The side of each wall that faces into the face; sides[i] belongs to wallIds[i]. */
+  sides: WallSide[];
   /** Wall centerline corners, counterclockwise; edge i runs along wallIds[i]. */
   outline: TaggedPoint<number>[];
 }
@@ -66,7 +68,13 @@ function findFaces(level: Level): Face[] {
     }
     const outline = loop.map((e) => ({ point: pos(e.from), edge: e.wall.thickness }));
     if (signedArea(outline.map((o) => o.point)) > EPSILON) {
-      faces.push({ wallIds: loop.map((e) => e.wall.id), outline });
+      faces.push({
+        wallIds: loop.map((e) => e.wall.id),
+        // The face is on the left of each half-edge, so on the wall's left
+        // when the half-edge runs the wall's own way.
+        sides: loop.map((e) => (e.from === e.wall.start ? 'left' : 'right')),
+        outline,
+      });
     }
   }
   return faces;
@@ -125,7 +133,13 @@ export function syncRooms(before: Level, level: Level, newId: IdGenerator, taken
     if (old) {
       kept.push({ order: level.rooms.indexOf(old), room: { ...old, wallIds: face.wallIds } });
     } else {
-      added.push({ id: newId(), name: `Room ${++lastNumber}`, wallIds: face.wallIds, floor: DEFAULT_FLOOR });
+      // A piece split off a room keeps that room's floor.
+      const outline = face.outline.map((o) => o.point);
+      const from = oldRooms
+        .map((old) => ({ room: old.room, overlap: overlapArea(outline, old.outline) }))
+        .filter((o) => o.overlap > EPSILON)
+        .sort((a, b) => b.overlap - a.overlap)[0];
+      added.push({ id: newId(), name: `Room ${++lastNumber}`, wallIds: face.wallIds, floor: from?.room.floor ?? DEFAULT_FLOOR });
     }
   });
   kept.sort((a, b) => a.order - b.order);
@@ -159,13 +173,14 @@ export function roomLabels(level: Level): RoomLabel[] {
 
 export interface RoomFloor {
   roomId: Id;
+  floor: SwatchId;
   /** The floor inside the walls, counterclockwise. */
   outline: Vec2[];
 }
 
 /** The floor of each room on a level, to draw, click and highlight. */
 export function roomFloors(level: Level): RoomFloor[] {
-  return roomFaces(level).map(({ room, face }) => ({ roomId: room.id, outline: floorOf(face) }));
+  return roomFaces(level).map(({ room, face }) => ({ roomId: room.id, floor: room.floor, outline: floorOf(face) }));
 }
 
 /** Whether a floor outline is a rectangle lined up with the plan's axes. */
@@ -207,4 +222,16 @@ export function cutawayWalls(level: Level, facing: Vec2): Id[] {
     });
   }
   return level.walls.filter((wall) => cut.has(wall.id)).map((wall) => wall.id);
+}
+
+/**
+ * The room-facing sides of every wall around the room that `face` looks
+ * into, or null when it looks into no room (an outside face).
+ */
+export function roomWallFaces(level: Level, face: WallFace): WallFace[] | null {
+  for (const { face: found } of roomFaces(level)) {
+    const sides = found.wallIds.map((wallId, i) => ({ wallId, side: found.sides[i]! }));
+    if (sides.some((s) => s.wallId === face.wallId && s.side === face.side)) return sides;
+  }
+  return null;
 }
