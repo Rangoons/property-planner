@@ -1,6 +1,7 @@
 // Autosave and reload (SPEC.md §4.8). The project is saved shortly after
 // every change and restored on launch. Undo history is not saved.
 import { createEditor, type Editor, type EditorOptions } from './editor';
+import { migrateProject, type Migrations } from './migrations';
 import type { Project } from './model';
 import type { ProjectStorage } from './storage';
 
@@ -13,12 +14,21 @@ export interface OpenedEditor {
   restored: boolean;
 }
 
-/** Starts the editor with the saved project, or a new one if nothing is saved. */
+export interface OpenOptions extends Omit<EditorOptions, 'project'> {
+  /** The app's own migrations unless a test passes made-up ones. */
+  migrations?: Migrations;
+}
+
+/**
+ * Starts the editor with the saved project, or a new one if nothing is
+ * saved. A project saved by an older version of the app is migrated first.
+ */
 export async function openEditor<Image>(
   storage: ProjectStorage<Image>,
-  options: Omit<EditorOptions, 'project'> = {},
+  { migrations, ...options }: OpenOptions = {},
 ): Promise<OpenedEditor> {
-  const project = await storage.loadProject();
+  const saved = await storage.loadProject();
+  const project = saved === undefined ? undefined : migrateProject(saved, migrations);
   // Images from a setup that was never finished are no longer needed.
   const keep = project?.site.imageId ?? null;
   for (const id of await storage.ids()) {

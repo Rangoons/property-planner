@@ -313,3 +313,21 @@ describe('dragging a wall', () => {
     expect(query.wallSolids()).toEqual([]);
   });
 });
+
+describe('resizing in a copied plan', () => {
+  it('changes only the plan being edited', () => {
+    const today = playSession([]).activePlan().id;
+    const copied: SessionStep[] = [...oneRoom, { command: { type: 'duplicatePlan', planId: today } }];
+    const resized = playSession([...selectRoom('Room 1')(copied), { size: 'roomWidth', typed: '20' }, 'enter']);
+    expect(resized.activePlan().id).not.toBe(today);
+    expect(resized.selection()).toMatchObject({ size: { width: `20'` } });
+
+    const original = playSession([
+      ...selectRoom('Room 1')(copied),
+      { size: 'roomWidth', typed: '20' },
+      'enter',
+      { command: { type: 'switchPlan', planId: today } },
+    ]);
+    expect(wallLines(original)).toEqual(wallLines(playSession(oneRoom)));
+  });
+});

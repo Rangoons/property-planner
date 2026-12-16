@@ -218,3 +218,24 @@ describe('autosave', () => {
     expect(saves).toEqual(['A']);
   });
 });
+
+describe('restoring a project saved by an older version', () => {
+  it('runs the migrations before opening it', async () => {
+    const storage = createMemoryStorage<string>();
+    const first = await launch(storage);
+    play(first.editor, [{ command: { type: 'cancelSetup' } }, ...drawRoom(p(0, 0), p(13, 10.5))]);
+    await first.clock.advance(AUTOSAVE_DELAY_MS);
+    // Pretend the app has since moved on to version 2, which renamed every plan.
+    const migrations = {
+      currentVersion: 2,
+      steps: { 1: (project: Record<string, unknown>) => ({ ...project, plans: (project.plans as { name: string }[]).map((plan) => ({ ...plan, name: `${plan.name} (v2)` })) }) },
+    };
+
+    const { editor, restored } = await openEditor(storage, { migrations });
+
+    expect(restored).toBe(true);
+    expect(editor.query.project().schemaVersion).toBe(2);
+    expect(editor.query.activePlan().name).toBe('Today (v2)');
+    expect(editor.query.roomLabels()).toHaveLength(1);
+  });
+});
