@@ -1,0 +1,117 @@
+// Plans are complete copies of the house (SPEC.md §4.7). A copy keeps the
+// ids of its levels, walls and rooms, so the same level or room can be
+// matched across plans; edits only ever touch the active plan.
+
+import type { Id, Level, Plan, Project } from './model';
+import type { IdGenerator } from './project';
+import { roomLabels } from './rooms';
+import { formatArea } from './units';
+
+/** "Today copy", then "Today copy 2", and so on, skipping names in use. */
+function copyName(name: string, taken: readonly string[]): string {
+  const base = `${name} copy`;
+  if (!taken.includes(base)) return base;
+  for (let n = 2; ; n++) {
+    const candidate = `${base} ${n}`;
+    if (!taken.includes(candidate)) return candidate;
+  }
+}
+
+/** Adds a copy of a plan at the end of the list and makes it active. */
+export function duplicatePlan(project: Project, planId: Id, newId: IdGenerator): Project {
+  const original = project.plans.find((p) => p.id === planId);
+  if (!original) return project;
+  // Plans are never mutated, so the copy can share the original's levels.
+  const copy: Plan = {
+    ...original,
+    id: newId(),
+    name: copyName(
+      original.name,
+      project.plans.map((p) => p.name),
+    ),
+  };
+  return { ...project, plans: [...project.plans, copy], activePlanId: copy.id };
+}
+
+/** Makes a plan active. An unknown plan changes nothing. */
+export function switchPlan(project: Project, planId: Id): Project {
+  if (planId === project.activePlanId || !project.plans.some((p) => p.id === planId)) return project;
+  return { ...project, activePlanId: planId };
+}
+
+/** The plan after the active one, wrapping around to the first. */
+export function nextPlanId(project: Project): Id {
+  const index = project.plans.findIndex((p) => p.id === project.activePlanId);
+  return project.plans[(index + 1) % project.plans.length]!.id;
+}
+
+/** There must always be a plan to show. */
+export function canDeletePlan(project: Project): boolean {
+  return project.plans.length > 1;
+}
+
+/**
+ * Removes a plan. Deleting the active plan shows the one after it, or the
+ * one before when it was last.
+ */
+export function deletePlan(project: Project, planId: Id): Project {
+  const index = project.plans.findIndex((p) => p.id === planId);
+  if (index < 0 || !canDeletePlan(project)) return project;
+  const plans = project.plans.filter((p) => p.id !== planId);
+  const activePlanId =
+    planId === project.activePlanId ? plans[Math.min(index, plans.length - 1)]!.id : project.activePlanId;
+  return { ...project, plans, activePlanId };
+}
+
+/** One level's line in the area summary. */
+export interface LevelArea {
+  levelId: Id;
+  name: string;
+  /** Total floor area of the level's rooms, in sq ft. */
+  area: number;
+  /** e.g. "1,200 sq ft" */
+  text: string;
+  /** Area minus the same level's area in the compared plan; null when not comparing. */
+  difference: number | null;
+  /** e.g. "+420 sq ft vs Today", or null when not comparing. */
+  differenceText: string | null;
+}
+
+export interface AreaSummary {
+  levels: LevelArea[];
+}
+
+const levelArea = (level: Level) => roomLabels(level).reduce((sum, room) => sum + room.area, 0);
+
+function differenceText(difference: number, otherName: string): string {
+  const rounded = Math.round(difference);
+  if (rounded === 0) return `Same as ${otherName}`;
+  return `${rounded > 0 ? '+' : '-'}${formatArea(Math.abs(rounded))} vs ${otherName}`;
+}
+
+/**
+ * The total room area of each level of a plan, and the difference from
+ * another plan. Levels are matched by id, as copies keep their levels' ids;
+ * a level the other plan lacks counts as empty there.
+ */
+export function areaSummary(plan: Plan, other: Plan | undefined): AreaSummary {
+  const compareWith = other && other.id !== plan.id ? other : undefined;
+  return {
+    levels: plan.levels.map((level) => {
+      const area = levelArea(level);
+      let difference: number | null = null;
+      if (compareWith) {
+        const otherLevel = compareWith.levels.find((l) => l.id === level.id);
+        difference = area - (otherLevel ? levelArea(otherLevel) : 0);
+      }
+      return {
+        levelId: level.id,
+        name: level.name,
+        area,
+        text: formatArea(area),
+        difference,
+        differenceText: difference === null || !compareWith ? null : differenceText(difference, compareWith.name),
+      };
+    }),
+  };
+}

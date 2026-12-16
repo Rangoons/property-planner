@@ -47,6 +47,15 @@ function cornerPosition(level: Level, id: Id): Vec2 {
   return corner.position;
 }
 
+/** A wall's length along its centerline, corner to corner, or null if the level has no such wall. */
+export function wallLength(level: Level, wallId: Id): number | null {
+  const wall = level.walls.find((w) => w.id === wallId);
+  if (!wall) return null;
+  const a = cornerPosition(level, wall.start);
+  const b = cornerPosition(level, wall.end);
+  return Math.hypot(b.x - a.x, b.y - a.y);
+}
+
 /** A mutable working copy of a level's graph, for one edit. */
 class WallGraph {
   corners: Corner[];
@@ -126,6 +135,19 @@ export function addRectangleWalls(level: Level, from: Vec2, to: Vec2, newId: IdG
   const graph = new WallGraph(level, newId);
   loop.forEach((point, i) => graph.addSegment(point, loop[(i + 1) % loop.length]!, DEFAULT_WALL_THICKNESS));
   return { ...level, corners: graph.corners, walls: graph.walls };
+}
+
+/** Removes walls, with any corners and openings left without a wall. */
+export function removeWalls(level: Level, wallIds: ReadonlySet<Id>): Level {
+  const walls = level.walls.filter((w) => !wallIds.has(w.id));
+  if (walls.length === level.walls.length) return level;
+  const used = new Set(walls.flatMap((w) => [w.start, w.end]));
+  return {
+    ...level,
+    walls,
+    corners: level.corners.filter((c) => used.has(c.id)),
+    openings: level.openings.filter((o) => !wallIds.has(o.wallId)),
+  };
 }
 
 /**

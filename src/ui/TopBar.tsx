@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { FILE_EXTENSION, ProjectFileError } from '../core/projectFile';
 import { dispatch, exportProject, importProject, readImportFile, redo, undo, useEditorQuery, useExportStatus } from '../store';
+import { PlanSwitcher } from './PlanSwitcher';
 
 async function runExport() {
   try {
@@ -27,7 +28,6 @@ async function runImport(file: File) {
 }
 
 export function TopBar() {
-  const planName = useEditorQuery((q) => q.activePlan().name);
   const levelName = useEditorQuery((q) => q.groundLevel().name);
   const canUndo = useEditorQuery((q) => q.canUndo());
   const canRedo = useEditorQuery((q) => q.canRedo());
@@ -50,9 +50,8 @@ export function TopBar() {
 
   return (
     <header className="top-bar">
-      <span className="top-bar-title">
-        {planName} · {levelName}
-      </span>
+      <PlanSwitcher />
+      <span className="top-bar-title">{levelName}</span>
       <button type="button" onClick={undo} disabled={!canUndo} title="Undo (⌘Z)">
         ↶ Undo
       </button>
