@@ -15,14 +15,35 @@ import {
   type SetupStep,
 } from './setup';
 import { formatLength, snapToGrid } from './units';
-import { cutawayWalls, roomLabels, syncRooms, type RoomLabel } from './rooms';
-import { addRectangleWalls, addWall, snapWallPoint, wallSolids, type WallSolid } from './walls';
+import { cutawayWalls, roomFloors, roomLabels, roomSize, syncRooms, type RoomFloor, type RoomLabel } from './rooms';
+import { addRectangleWalls, addWall, removeWalls, snapWallPoint, wallLength, wallSolids, type WallSolid } from './walls';
+
+/**
+ * What a click in the 3D view landed on, found by the shell's raycast.
+ * A wall face is relative to the wall's start→end direction.
+ */
+export type HitTarget =
+  | { kind: 'wall'; wallId: Id; face: 'left' | 'right' }
+  | { kind: 'room'; roomId: Id }
+  | { kind: 'ground' };
 
 /** A pointer action from the shell, already turned into plan coordinates (feet). */
 export type ToolEvent =
   | { type: 'pointerDown'; point: Vec2 }
   | { type: 'pointerMove'; point: Vec2 }
-  | { type: 'pointerUp'; point: Vec2 };
+  | { type: 'pointerUp'; point: Vec2 }
+  /** A click (press and release without a drag) on something in the 3D view. */
+  | { type: 'click'; target: HitTarget };
+
+/** What is selected: a wall or a room on the ground level. */
+export type Selection = { kind: 'wall'; id: Id } | { kind: 'room'; id: Id };
+
+/** What the side panel shows for the selection. */
+export type SelectionView =
+  /** `size` is the wall's length, e.g. `12' 6"`. */
+  | { kind: 'wall'; id: Id; size: string }
+  /** `size` is the room's inside width × length, e.g. `12' × 10'`. */
+  | { kind: 'room'; id: Id; name: string; size: string };
 
 /** The tools in the bottom panel. `select` is the default. */
 export type ToolName = 'select' | 'room' | 'wall';
@@ -53,6 +74,12 @@ export interface WallToolPreview {
 /** Every change to the project goes through a command. */
 export type Command =
   | { type: 'renamePlan'; planId: Id; name: string }
+  | { type: 'renameRoom'; roomId: Id; name: string }
+  | { type: 'deleteWall'; wallId: Id }
+  /** Removes the room's walls that no other room uses. */
+  | { type: 'deleteRoom'; roomId: Id }
+  /** Deletes the selected wall or room (the Delete key or the side panel's button). */
+  | { type: 'deleteSelection' }
   /** Four walls around a rectangle; `from` and `to` are opposite corners on the wall centerlines. */
   | { type: 'addRoom'; levelId: Id; from: Vec2; to: Vec2 }
   /** One wall between two points on the plan. */
@@ -102,8 +129,12 @@ export interface Queries {
   activeTool(): ToolName;
   roomToolPreview(): RoomToolPreview | null;
   wallToolPreview(): WallToolPreview | null;
+  /** The selected wall or room, or null when nothing is selected. */
+  selection(): SelectionView | null;
   /** Boxes to draw for the walls of a level (the ground level by default). */
   wallSolids(levelId?: Id): WallSolid[];
+  /** The floor of each room on a level (the ground level by default). */
+  roomFloors(levelId?: Id): RoomFloor[];
   /** Name and area labels for the rooms of a level (the ground level by default). */
   roomLabels(levelId?: Id): RoomLabel[];
   /**
@@ -144,6 +175,8 @@ export interface EditorOptions {
 interface State {
   project: Project;
   setup: SetupState | null;
+  /** Not part of the undo history. */
+  selection: Selection | null;
 }
 
 export function createEditor(options: EditorOptions = {}): Editor {
@@ -153,6 +186,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     // A new project opens the first-run setup. A restored one never does,
     // even if the setup was skipped; it can be run again from the menu.
     setup: options.project ? null : startSetup(),
+    selection: null,
   };
   const listeners = new Set<() => void>();
   let activeTool: ToolName = 'select';
@@ -170,7 +204,9 @@ export function createEditor(options: EditorOptions = {}): Editor {
 
   /** Takes the next state, recording project changes for undo. Returns whether anything changed. */
   const commit = (next: State): boolean => {
-    if (next.project === state.project && next.setup === state.setup) return false;
+    if (next.project === state.project && next.setup === state.setup && next.selection === state.selection) {
+      return false;
+    }
     if (next.project !== state.project) {
       past = [...past.slice(-(HISTORY_LIMIT - 1)), state.project];
       future = [];
@@ -231,14 +267,20 @@ export function createEditor(options: EditorOptions = {}): Editor {
     activeTool: () => activeTool,
     roomToolPreview: () => (drag && activeTool === 'room' ? roomPreview(drag.from, drag.to) : null),
     wallToolPreview: () => (drag && activeTool === 'wall' ? wallPreview(drag.from, drag.to) : null),
+    selection: () => (state.selection ? selectionView(query.groundLevel(), state.selection) : null),
     wallSolids: (levelId) => wallSolids(levelById(levelId)),
     roomLabels: (levelId) => roomLabels(levelById(levelId)),
+    roomFloors: (levelId) => roomFloors(levelById(levelId)),
     cutawayWalls: (facing, levelId) => cutawayWalls(levelById(levelId), facing),
     canUndo: () => past.length > 0,
     canRedo: () => future.length > 0,
   };
 
   const toolEvent = (event: ToolEvent) => {
+    if (event.type === 'click') {
+      if (activeTool === 'select' && commit({ ...state, selection: selectionOf(event.target) })) notify();
+      return;
+    }
     if (activeTool === 'select') return;
     const point =
       activeTool === 'wall'
@@ -267,6 +309,8 @@ export function createEditor(options: EditorOptions = {}): Editor {
 
   const restore = (project: Project) => {
     state = { ...state, project };
+    // Drop a selection that the undo or redo took away.
+    if (state.selection && !query.selection()) state = { ...state, selection: null };
     drag = null;
     notify();
   };
@@ -280,6 +324,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
       if (tool === activeTool) return;
       activeTool = tool;
       drag = null;
+      if (tool !== 'select') state = { ...state, selection: null };
       notify();
     },
     toolEvent,
@@ -320,6 +365,44 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
         plans: project.plans.map((p) => (p.id === command.planId ? { ...p, name } : p)),
       });
     }
+    case 'renameRoom': {
+      const name = command.name.trim();
+      if (!name) return state;
+      return withProject(
+        mapLevels(project, (level) =>
+          level.rooms.some((r) => r.id === command.roomId)
+            ? { ...level, rooms: level.rooms.map((r) => (r.id === command.roomId ? { ...r, name } : r)) }
+            : level,
+        ),
+      );
+    }
+    case 'deleteWall': {
+      const level = levelWith(project, (l) => l.walls.some((w) => w.id === command.wallId));
+      if (!level) return state;
+      return withProject(
+        editWalls(project, level.id, newId, (l) => removeWalls(l, new Set([command.wallId]))),
+      );
+    }
+    case 'deleteRoom': {
+      const level = levelWith(project, (l) => l.rooms.some((r) => r.id === command.roomId));
+      const room = level?.rooms.find((r) => r.id === command.roomId);
+      if (!level || !room) return state;
+      const shared = new Set(level.rooms.filter((r) => r !== room).flatMap((r) => r.wallIds));
+      const own = new Set(room.wallIds.filter((id) => !shared.has(id)));
+      return withProject(editWalls(project, level.id, newId, (l) => removeWalls(l, own)));
+    }
+    case 'deleteSelection': {
+      const selection = state.selection;
+      if (!selection) return state;
+      const next = applyCommand(
+        state,
+        selection.kind === 'wall'
+          ? { type: 'deleteWall', wallId: selection.id }
+          : { type: 'deleteRoom', roomId: selection.id },
+        newId,
+      );
+      return next === state ? state : { ...next, selection: null };
+    }
     case 'addRoom': {
       const { from, to } = command;
       const tooSmall = (a: number, b: number) => Math.abs(b - a) <= DEFAULT_WALL_THICKNESS;
@@ -353,7 +436,7 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
     case 'setupNext': {
       if (!setup || !stepIsDone(setup)) return state;
       if (setup.stepIndex === setup.steps.length - 1) {
-        return { project: finishSetup(project, setup), setup: null };
+        return { ...state, project: finishSetup(project, setup), setup: null };
       }
       return { ...state, setup: { ...setup, stepIndex: setup.stepIndex + 1 } };
     }
@@ -380,6 +463,29 @@ function applyTypedValue(state: State, text: string): State {
   return state;
 }
 
+function selectionOf(target: HitTarget): Selection | null {
+  switch (target.kind) {
+    case 'wall':
+      return { kind: 'wall', id: target.wallId };
+    case 'room':
+      return { kind: 'room', id: target.roomId };
+    case 'ground':
+      return null;
+  }
+}
+
+/** The selection as the side panel shows it, or null if it is no longer on the level. */
+function selectionView(level: Level, selection: Selection): SelectionView | null {
+  if (selection.kind === 'wall') {
+    const length = wallLength(level, selection.id);
+    return length === null ? null : { kind: 'wall', id: selection.id, size: formatLength(length) };
+  }
+  const room = level.rooms.find((r) => r.id === selection.id);
+  const size = roomSize(level, selection.id);
+  if (!room || !size) return null;
+  return { kind: 'room', id: room.id, name: room.name, size: `${formatLength(size.width)} × ${formatLength(size.length)}` };
+}
+
 function roomPreview(from: Vec2, to: Vec2): RoomToolPreview {
   const inside = (a: number, b: number) => Math.max(0, Math.abs(b - a) - DEFAULT_WALL_THICKNESS);
   const width = inside(from.x, to.x);
@@ -390,6 +496,24 @@ function roomPreview(from: Vec2, to: Vec2): RoomToolPreview {
 function wallPreview(from: Vec2, to: Vec2): WallToolPreview {
   const length = Math.hypot(to.x - from.x, to.y - from.y);
   return { from, to, length, label: formatLength(length) };
+}
+
+function levelWith(project: Project, test: (level: Level) => boolean): Level | undefined {
+  return project.plans.flatMap((p) => p.levels).find(test);
+}
+
+/** Applies `edit` to every level; returns the same project if no level changed. */
+function mapLevels(project: Project, edit: (level: Level) => Level): Project {
+  let changed = false;
+  const plans = project.plans.map((plan) => {
+    const levels = plan.levels.map((level) => {
+      const next = edit(level);
+      if (next !== level) changed = true;
+      return next;
+    });
+    return levels.some((l, i) => l !== plan.levels[i]) ? { ...plan, levels } : plan;
+  });
+  return changed ? { ...project, plans } : project;
 }
 
 /** Changes a level's walls, then finds its rooms again. */

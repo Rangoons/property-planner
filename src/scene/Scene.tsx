@@ -3,6 +3,7 @@ import { Canvas } from '@react-three/fiber';
 import { SRGBColorSpace } from 'three';
 import { CameraRig } from './CameraRig';
 import { Ground } from './Ground';
+import { RoomFloors } from './RoomFloors';
 import { RoomLabels } from './RoomLabels';
 import { GroundInput, RoomToolPreview, WallToolPreview } from './RoomTool';
 import { Walls } from './Walls';
@@ -30,6 +31,7 @@ export function Scene() {
         fadeDistance={2500}
         fadeStrength={1.5}
       />
+      <RoomFloors />
       <Walls />
       <RoomLabels />
       <RoomToolPreview />
