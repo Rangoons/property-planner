@@ -1,16 +1,13 @@
 import { Scene } from './scene/Scene';
-import { useEditorQuery } from './store';
+import { BottomPanel } from './ui/BottomPanel';
+import { TopBar } from './ui/TopBar';
 
 export function App() {
-  const planName = useEditorQuery((q) => q.activePlan().name);
-  const levelName = useEditorQuery((q) => q.groundLevel().name);
-
   return (
     <div className="app">
-      <header className="top-bar">
-        {planName} · {levelName}
-      </header>
+      <TopBar />
       <Scene />
+      <BottomPanel />
     </div>
   );
 }

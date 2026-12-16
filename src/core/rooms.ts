@@ -1,0 +1,158 @@
+// Rooms are the closed faces of a level's wall graph. They are found again
+// after every wall edit and matched to the stored rooms by overlap, so a
+// room keeps its id, name and finishes.
+
+import { centroid, EPSILON, inset, overlapArea, signedArea, simplify, type TaggedPoint } from './geometry';
+import type { Id, Level, Room, Vec2, Wall } from './model';
+import { DEFAULT_FLOOR, type IdGenerator } from './project';
+import { formatArea } from './units';
+
+interface Face {
+  /** The walls around the face, counterclockwise. */
+  wallIds: Id[];
+  /** Wall centerline corners, counterclockwise; edge i runs along wallIds[i]. */
+  outline: TaggedPoint<number>[];
+}
+
+/** The bounded faces of the wall graph, in a stable order. */
+function findFaces(level: Level): Face[] {
+  const position = new Map(level.corners.map((c) => [c.id, c.position]));
+  const pos = (id: Id) => {
+    const p = position.get(id);
+    if (!p) throw new Error(`Corner ${id} not found`);
+    return p;
+  };
+
+  interface HalfEdge {
+    wall: Wall;
+    from: Id;
+    to: Id;
+    angle: number;
+  }
+  const halfEdges: HalfEdge[] = level.walls.flatMap((wall) =>
+    [
+      [wall.start, wall.end],
+      [wall.end, wall.start],
+    ].map(([from, to]) => {
+      const a = pos(from!);
+      const b = pos(to!);
+      return { wall, from: from!, to: to!, angle: Math.atan2(b.y - a.y, b.x - a.x) };
+    }),
+  );
+  const outgoing = new Map<Id, HalfEdge[]>();
+  for (const edge of halfEdges) {
+    const list = outgoing.get(edge.from) ?? [];
+    list.push(edge);
+    outgoing.set(edge.from, list);
+  }
+  for (const list of outgoing.values()) list.sort((a, b) => a.angle - b.angle);
+
+  // Turning as far right as possible at each corner walks each face
+  // counterclockwise, with the face on the left.
+  const next = (edge: HalfEdge): HalfEdge => {
+    const list = outgoing.get(edge.to)!;
+    const back = list.findIndex((e) => e.wall === edge.wall && e.to === edge.from);
+    return list[(back - 1 + list.length) % list.length]!;
+  };
+
+  const visited = new Set<HalfEdge>();
+  const faces: Face[] = [];
+  for (const start of halfEdges) {
+    if (visited.has(start)) continue;
+    const loop: HalfEdge[] = [];
+    for (let edge = start; !visited.has(edge); edge = next(edge)) {
+      visited.add(edge);
+      loop.push(edge);
+    }
+    const outline = loop.map((e) => ({ point: pos(e.from), edge: e.wall.thickness }));
+    if (signedArea(outline.map((o) => o.point)) > EPSILON) {
+      faces.push({ wallIds: loop.map((e) => e.wall.id), outline });
+    }
+  }
+  return faces;
+}
+
+const faceKey = (wallIds: readonly Id[]) => [...wallIds].sort().join(' ');
+
+/** The floor inside the walls: the face with each wall's half thickness taken off. */
+function floorOf(face: Face): Vec2[] {
+  const outline = simplify(face.outline).map((o) => ({ ...o, edge: o.edge / 2 }));
+  return outline.length ? inset(outline) : [];
+}
+
+/** Stored rooms with the faces they currently sit on. */
+function roomFaces(level: Level): { room: Room; face: Face }[] {
+  const faces = new Map(findFaces(level).map((f) => [faceKey(f.wallIds), f]));
+  return level.rooms.flatMap((room) => {
+    const face = faces.get(faceKey(room.wallIds));
+    return face ? [{ room, face }] : [];
+  });
+}
+
+const ROOM_NAME = /^Room (\d+)$/;
+
+/**
+ * Finds the rooms of `level` after an edit. Each new face takes the stored
+ * room from `before` it overlaps most; when rooms merge or split, the
+ * larger piece keeps the room. Faces left over become new rooms named
+ * after `takenNames`.
+ */
+export function syncRooms(before: Level, level: Level, newId: IdGenerator, takenNames: readonly string[]): Level {
+  const faces = findFaces(level);
+  const oldRooms = roomFaces(before).map(({ room, face }) => ({ room, outline: face.outline.map((o) => o.point) }));
+
+  const pairs = faces.flatMap((face, f) =>
+    oldRooms.map((old, r) => ({ f, r, overlap: overlapArea(face.outline.map((o) => o.point), old.outline) })),
+  );
+  pairs.sort((a, b) => b.overlap - a.overlap || a.r - b.r || a.f - b.f);
+
+  const roomOfFace = new Map<number, Room>();
+  const usedRooms = new Set<number>();
+  for (const { f, r, overlap } of pairs) {
+    if (overlap <= EPSILON || roomOfFace.has(f) || usedRooms.has(r)) continue;
+    roomOfFace.set(f, oldRooms[r]!.room);
+    usedRooms.add(r);
+  }
+
+  let lastNumber = Math.max(
+    0,
+    ...[...takenNames, ...level.rooms.map((r) => r.name)].map((name) => Number(ROOM_NAME.exec(name)?.[1] ?? 0)),
+  );
+  const kept: { order: number; room: Room }[] = [];
+  const added: Room[] = [];
+  faces.forEach((face, f) => {
+    const old = roomOfFace.get(f);
+    if (old) {
+      kept.push({ order: level.rooms.indexOf(old), room: { ...old, wallIds: face.wallIds } });
+    } else {
+      added.push({ id: newId(), name: `Room ${++lastNumber}`, wallIds: face.wallIds, floor: DEFAULT_FLOOR });
+    }
+  });
+  kept.sort((a, b) => a.order - b.order);
+  return { ...level, rooms: [...kept.map((k) => k.room), ...added] };
+}
+
+export interface RoomLabel {
+  roomId: Id;
+  name: string;
+  /** Floor area inside the walls, in sq ft. */
+  area: number;
+  /** Where to show the label on the plan. */
+  position: Vec2;
+  /** e.g. "Room 1\n120 sq ft" */
+  text: string;
+}
+
+export function roomLabels(level: Level): RoomLabel[] {
+  return roomFaces(level).map(({ room, face }) => {
+    const floor = floorOf(face);
+    const area = Math.abs(signedArea(floor));
+    return {
+      roomId: room.id,
+      name: room.name,
+      area,
+      position: centroid(floor),
+      text: `${room.name}\n${formatArea(area)}`,
+    };
+  });
+}

@@ -1,10 +1,12 @@
 import { nanoid } from 'nanoid';
-import { SCHEMA_VERSION, type Id, type Level, type Plan, type Project } from './model';
+import { SCHEMA_VERSION, type Id, type Level, type Plan, type Project, type SwatchId } from './model';
 
 export type IdGenerator = () => Id;
 
 export const DEFAULT_CEILING_HEIGHT = 9;
 export const DEFAULT_FLOOR_THICKNESS = 1;
+export const DEFAULT_WALL_THICKNESS = 0.5;
+export const DEFAULT_FLOOR: SwatchId = 'floor.oak-light';
 
 export function newProject(newId: IdGenerator = nanoid): Project {
   const ground: Level = {
