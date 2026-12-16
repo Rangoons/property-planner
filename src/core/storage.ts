@@ -7,8 +7,11 @@ import type { Project } from './model';
  * tests. Images are stored by id, apart from the project that refers to them.
  */
 export interface ProjectStorage<Image> extends ImageStore<Image> {
-  /** The saved project, or undefined when nothing has been saved. */
-  loadProject(): Promise<Project | undefined>;
+  /**
+   * The saved project as stored, or undefined when nothing has been saved.
+   * It may come from an older schema version; openEditor migrates it.
+   */
+  loadProject(): Promise<unknown>;
   saveProject(project: Project): Promise<void>;
 }
 
@@ -17,7 +20,7 @@ export function createMemoryStorage<Image>(): ProjectStorage<Image> {
   let saved: string | undefined;
   return {
     ...createMemoryImageStore<Image>(),
-    loadProject: async () => (saved === undefined ? undefined : JSON.parse(saved) as Project),
+    loadProject: async () => (saved === undefined ? undefined : (JSON.parse(saved) as unknown)),
     saveProject: async (project) => {
       saved = JSON.stringify(project);
     },

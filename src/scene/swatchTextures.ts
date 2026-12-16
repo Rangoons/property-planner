@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { RepeatWrapping, SRGBColorSpace, TextureLoader, type Texture } from 'three';
-import type { Swatch, SwatchTexture } from '../core/catalog/swatches';
+import type { Swatch, SwatchTexture } from '../core/swatches';
 
 /** Where a bundled texture is served from. */
 export function textureUrl(texture: SwatchTexture): string {

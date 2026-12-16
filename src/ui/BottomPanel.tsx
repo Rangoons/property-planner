@@ -1,13 +1,25 @@
 import { useState, type ReactNode } from 'react';
-import { FLOORS, PAINT, type SwatchSet } from '../core/catalog/swatches';
+import { catalogCategory } from '../core/catalog';
 import type { ToolName } from '../core/editor';
-import { selectTool, useEditorQuery } from '../store';
+import { FLOORS, PAINT, type SwatchSet } from '../core/swatches';
+import { pickItem, selectTool, useEditorQuery } from '../store';
+import { ItemThumbnail } from './ItemThumbnail';
 import { SwatchPicker } from './SwatchPicker';
+
+const FURNITURE = catalogCategory('furniture');
 
 type Mode = 'build' | 'decorate';
 
-/** The Decorate catalog's categories. Siding, kitchen and furniture come later. */
-const DECORATE_CATEGORIES: readonly SwatchSet[] = [PAINT, FLOORS];
+type DecorateCategory = 'paint' | 'floor' | 'furniture';
+
+/** The Decorate catalog's categories. Siding and kitchen come later. */
+const DECORATE_CATEGORIES: readonly { id: DecorateCategory; name: string }[] = [
+  { id: 'paint', name: PAINT.name },
+  { id: 'floor', name: FLOORS.name },
+  { id: 'furniture', name: 'Furniture' },
+];
+
+const SWATCH_SETS: Record<Exclude<DecorateCategory, 'furniture'>, SwatchSet> = { paint: PAINT, floor: FLOORS };
 
 const BUILD_TOOLS: { tool: ToolName; label: string; icon: ReactNode }[] = [
   {
@@ -32,8 +44,9 @@ const BUILD_TOOLS: { tool: ToolName; label: string; icon: ReactNode }[] = [
 
 export function BottomPanel() {
   const [mode, setMode] = useState<Mode>('build');
-  const [category, setCategory] = useState<SwatchSet>(PAINT);
+  const [category, setCategory] = useState<DecorateCategory>('paint');
   const activeTool = useEditorQuery((q) => q.activeTool());
+  const placing = useEditorQuery((q) => q.itemPreview()?.catalogId ?? null);
 
   const switchMode = (next: Mode) => {
     setMode(next);
@@ -73,22 +86,45 @@ export function BottomPanel() {
         {mode === 'decorate' && (
           <>
             <nav className="catalog-categories" aria-label="Decorate">
-              {DECORATE_CATEGORIES.map((set) => (
+              {DECORATE_CATEGORIES.map(({ id, name }) => (
                 <button
-                  key={set.id}
+                  key={id}
                   type="button"
-                  className={category === set ? 'active' : ''}
-                  aria-pressed={category === set}
+                  className={category === id ? 'active' : ''}
+                  aria-pressed={category === id}
                   onClick={() => {
-                    setCategory(set);
+                    setCategory(id);
                     selectTool('select');
                   }}
                 >
-                  {set.name}
+                  {name}
                 </button>
               ))}
             </nav>
-            <SwatchPicker set={category} />
+            {category === 'furniture' ? (
+              <div className="catalog-items">
+                {FURNITURE.map((entry) => (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    className={`catalog-item${placing === entry.id ? ' active' : ''}`}
+                    aria-pressed={placing === entry.id}
+                    title={`Drag a ${entry.name.toLowerCase()} into a room`}
+                    // Pressing picks the item up: drag it into the view and let go, or click and then click the floor.
+                    onPointerDown={(e) => {
+                      if (e.button !== 0) return;
+                      e.preventDefault();
+                      pickItem(entry.id);
+                    }}
+                  >
+                    <ItemThumbnail entry={entry} />
+                    <span>{entry.name}</span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <SwatchPicker set={SWATCH_SETS[category]} />
+            )}
           </>
         )}
       </div>

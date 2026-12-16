@@ -3,7 +3,7 @@
 // ids. Paint and floors live here; siding, countertops and backsplash add
 // their own sets in the same shape.
 
-import type { SwatchId } from '../model';
+import type { SwatchId } from './model';
 
 /** A tileable image bundled with the app, in `public/textures/`. See its CREDITS.md. */
 export interface SwatchTexture {

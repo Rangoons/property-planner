@@ -1,20 +1,37 @@
 import { useEffect, useState } from 'react';
-import { dispatch, useEditorQuery } from '../store';
+import type { SizeField } from '../core/editor';
+import { cancelSize, commitSize, dispatch, rotate, selectTool, typeSize, useEditorQuery } from '../store';
 
 const deleteSelection = () => dispatch({ type: 'deleteSelection' });
 
-/** Shows the selected wall or room, with a delete button. Rooms can be renamed here. */
+/** Clockwise from above, as The Sims turns things. */
+const ROTATE_STEP = -90;
+const FINE_ROTATE_STEP = -45;
+
+/**
+ * Shows the selected wall, room or item, with a delete button. Rooms can be
+ * renamed and items rotated here, and sizes typed: a wall's length, or a
+ * rectangular room's width and length.
+ */
 export function SidePanel() {
   const selection = useEditorQuery((q) => q.selection());
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Delete' && e.key !== 'Backspace') return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
-      e.preventDefault();
-      deleteSelection();
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        deleteSelection();
+      } else if (e.key.toLowerCase() === 'r') {
+        // Shift turns in 45° steps.
+        e.preventDefault();
+        rotate(e.shiftKey ? FINE_ROTATE_STEP : ROTATE_STEP);
+      } else if (e.key === 'Escape') {
+        // Puts down an item picked from the catalog without placing it.
+        selectTool('select');
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -24,11 +41,36 @@ export function SidePanel() {
   return (
     <aside className="side-panel" aria-label="Selection">
       {selection.kind === 'room' ? (
-        <RoomName key={selection.id} roomId={selection.id} name={selection.name} />
+        <>
+          <RoomName key={selection.id} roomId={selection.id} name={selection.name} />
+          <p className="side-panel-size">{selection.area}</p>
+          {selection.size && (
+            <>
+              <SizeInput key={`${selection.id}-w`} field="roomWidth" label="Width" value={selection.size.width} />
+              <SizeInput key={`${selection.id}-l`} field="roomLength" label="Length" value={selection.size.length} />
+              <p className="side-panel-hint">Width moves the east wall and length the south wall. The wall that moves turns orange as you type.</p>
+            </>
+          )}
+        </>
+      ) : selection.kind === 'item' ? (
+        <>
+          <h2>{selection.name}</h2>
+          <p className="side-panel-size">{selection.size}</p>
+          <div className="side-panel-row">
+            <button type="button" title="Rotate (R)" onClick={() => rotate(ROTATE_STEP)}>
+              Rotate 90°
+            </button>
+            <button type="button" title="Rotate 45° (Shift+R)" onClick={() => rotate(FINE_ROTATE_STEP)}>
+              45°
+            </button>
+          </div>
+        </>
       ) : (
-        <h2>Wall</h2>
+        <>
+          <h2>Wall</h2>
+          <SizeInput key={selection.id} field="wallLength" label="Length" value={selection.size} />
+        </>
       )}
-      <p className="side-panel-size">{selection.size}</p>
       <button type="button" onClick={deleteSelection}>
         Delete
       </button>
@@ -62,5 +104,48 @@ function RoomName({ roomId, name }: { roomId: string; name: string }) {
         }
       }}
     />
+  );
+}
+
+/**
+ * A size field. Typing previews the change; Enter keeps it and Escape or
+ * leaving the field puts things back.
+ */
+function SizeInput({ field, label, value }: { field: SizeField; label: string; value: string }) {
+  const edit = useEditorQuery((q) => q.sizeEdit());
+  const editing = edit?.field === field;
+  const [draft, setDraft] = useState(value);
+  useEffect(() => {
+    if (!editing) setDraft(value);
+  }, [value, editing]);
+
+  return (
+    <label className="side-panel-field">
+      <span>{label}</span>
+      <input
+        className="side-panel-size-input"
+        value={draft}
+        aria-invalid={editing && edit.error !== null}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          typeSize(field, e.target.value);
+        }}
+        onFocus={(e) => e.currentTarget.select()}
+        onBlur={() => {
+          if (editing) cancelSize();
+          setDraft(value);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            if (editing && edit.error === null) commitSize();
+          } else if (e.key === 'Escape') {
+            cancelSize();
+            setDraft(value);
+            e.currentTarget.blur();
+          }
+        }}
+      />
+      {editing && edit.error && <span className="side-panel-error">{edit.error}</span>}
+    </label>
   );
 }

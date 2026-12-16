@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Shape, Vector2 } from 'three';
-import { swatchById } from '../core/catalog/swatches';
+import { swatchById } from '../core/swatches';
 import type { SwatchId, Vec2 } from '../core/model';
 import { useEditorQuery } from '../store';
 import { pickOnClick } from './picking';

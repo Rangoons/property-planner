@@ -36,7 +36,13 @@ describe('selecting', () => {
 
     const query = playSession([...oneRoom, click({ kind: 'room', roomId: id })]);
 
-    expect(query.selection()).toEqual({ kind: 'room', id, name: 'Room 1', size: `12' × 10'` });
+    expect(query.selection()).toEqual({
+      kind: 'room',
+      id,
+      name: 'Room 1',
+      area: '120 sq ft',
+      size: { width: `12'`, length: `10'` },
+    });
   });
 
   it('clears the selection when the ground is clicked', () => {

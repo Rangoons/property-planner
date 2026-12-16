@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import type { Swatch, SwatchSet } from '../core/catalog/swatches';
+import type { Swatch, SwatchSet } from '../core/swatches';
 import { textureUrl } from '../scene/swatchTextures';
 import { pickSwatch, setJustThisWall, useEditorQuery } from '../store';
 

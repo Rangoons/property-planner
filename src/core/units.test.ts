@@ -1,6 +1,35 @@
 import { describe, expect, it } from 'vitest';
 import { drawRoom, playSession } from './testing/session';
-import { formatLength } from './units';
+import { formatLength, parseLength } from './units';
+
+describe('reading typed sizes', () => {
+  it.each([
+    ['12', 12, `12'`],
+    ['12.5', 12.5, `12' 6"`],
+    [`12'6"`, 12.5, `12' 6"`],
+    [`12' 6"`, 12.5, `12' 6"`],
+    ['150"', 12.5, `12' 6"`],
+    ['12 ft', 12, `12'`],
+    ['  10 feet ', 10, `10'`],
+    [`12'`, 12, `12'`],
+    ['6"', 0.5, `6"`],
+    ['6 in', 0.5, `6"`],
+    ['12 ft 6 in', 12.5, `12' 6"`],
+    [`12' 6.5"`, 12 + 6.5 / 12, `12' 7"`],
+    ['.5', 0.5, `6"`],
+    [`12'6`, 12.5, `12' 6"`],
+  ])('reads %s as %d ft and shows it as %s', (text, feet, shown) => {
+    expect(parseLength(text)).toBeCloseTo(feet, 9);
+    expect(formatLength(parseLength(text)!)).toBe(shown);
+  });
+
+  it.each(['', 'abc', '12 cows', '-4', '0', `0' 0"`, '1.2.3', `6" 12'`, `12' 13"`])(
+    'rejects %j',
+    (text) => {
+      expect(parseLength(text)).toBeNull();
+    },
+  );
+});
 
 describe('formatting lengths in feet and inches', () => {
   it.each([

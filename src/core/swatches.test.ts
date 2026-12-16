@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_FLOOR } from '../project';
+import { DEFAULT_FLOOR } from './project';
 import { DEFAULT_PAINT, FLOORS, PAINT, SWATCH_SETS, swatchById, swatchSetOf } from './swatches';
 
 const all = SWATCH_SETS.flatMap((set) => set.groups.flatMap((g) => g.swatches.map((s) => ({ set, swatch: s }))));

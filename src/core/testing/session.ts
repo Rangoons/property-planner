@@ -4,6 +4,7 @@ import {
   type Editor,
   type HitTarget,
   type Queries,
+  type SizeField,
   type ToolEvent,
   type ToolName,
 } from '../editor';
@@ -16,7 +17,15 @@ export type SessionStep =
   | { typed: string }
   | { pickSwatch: string }
   | { justThisWall: boolean }
+  /** Typing into a size field in the side panel. */
+  | { size: SizeField; typed: string }
+  /** Enter in a size field: keeps the size. */
+  | 'enter'
+  /** Escape in a size field: puts things back. */
+  | 'escape'
   | { command: Command }
+  | { pickItem: string }
+  | { rotate: number }
   | 'undo'
   | 'redo';
 
@@ -29,11 +38,16 @@ export function sequentialIds() {
 function playStep(editor: Editor, step: SessionStep): void {
   if (step === 'undo') editor.undo();
   else if (step === 'redo') editor.redo();
+  else if (step === 'enter') editor.commitSize();
+  else if (step === 'escape') editor.cancelSize();
+  else if ('size' in step) editor.typeSize(step.size, step.typed);
   else if ('tool' in step) editor.toolEvent(step.tool);
   else if ('selectTool' in step) editor.selectTool(step.selectTool);
   else if ('typed' in step) editor.typeValue(step.typed);
   else if ('pickSwatch' in step) editor.pickSwatch(step.pickSwatch);
   else if ('justThisWall' in step) editor.setJustThisWall(step.justThisWall);
+  else if ('pickItem' in step) editor.pickItem(step.pickItem);
+  else if ('rotate' in step) editor.rotate(step.rotate);
   else editor.dispatch(step.command);
 }
 
@@ -60,6 +74,15 @@ export function drawRoom(from: Vec2, to: Vec2): SessionStep[] {
 /** Picking the Wall tool and dragging out one wall. */
 export function drawWall(from: Vec2, to: Vec2): SessionStep[] {
   return [{ selectTool: 'wall' }, ...drag(from, to)];
+}
+
+/** Picking a catalog item and dragging it in to drop at `at`. */
+export function placeItem(catalogId: string, at: Vec2): SessionStep[] {
+  return [
+    { pickItem: catalogId },
+    { tool: { type: 'pointerMove', point: at } },
+    { tool: { type: 'pointerUp', point: at } },
+  ];
 }
 
 /** Plays the steps against an editor the test already has. */
