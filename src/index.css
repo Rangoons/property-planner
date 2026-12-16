@@ -25,3 +25,54 @@ body {
   background: rgb(255 255 255 / 0.85);
   font-size: 14px;
 }
+
+/* View buttons: one group, bottom right. Wall-mode buttons join it later
+   as another .view-button-row. */
+.view-buttons {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.85);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.12);
+}
+
+.view-button-row {
+  display: flex;
+  gap: 4px;
+}
+
+.view-button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 72px;
+  padding: 8px 4px 6px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #2d3a44;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.view-button:hover {
+  background: rgb(0 0 0 / 0.06);
+}
+
+.view-button[aria-pressed='true'] {
+  background: #2d3a44;
+  color: #fff;
+}
+
+.view-button:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 1px;
+}

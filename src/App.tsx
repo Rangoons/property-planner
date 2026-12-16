@@ -1,5 +1,6 @@
 import { Scene } from './scene/Scene';
 import { useEditorQuery } from './store';
+import { ViewButtons } from './ViewButtons';
 
 export function App() {
   const planName = useEditorQuery((q) => q.activePlan().name);
@@ -11,6 +12,7 @@ export function App() {
         {planName} · {levelName}
       </header>
       <Scene />
+      <ViewButtons />
     </div>
   );
 }
