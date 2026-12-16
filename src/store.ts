@@ -39,3 +39,8 @@ export function undo(): void {
 export function redo(): void {
   editor.redo();
 }
+
+/** Whether a left-button drag on the ground belongs to a drawing tool rather than the camera. */
+export function isDrawingToolActive(): boolean {
+  return editor.query.activeTool() !== 'select';
+}
