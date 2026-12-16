@@ -127,6 +127,13 @@ export interface Editor {
   subscribe(listener: () => void): () => void;
   undo(): void;
   redo(): void;
+  /** Records when the project was last exported. Not an undoable change. */
+  markExported(at: string): void;
+  /**
+   * Swaps in a whole project, such as one imported from a file. Like
+   * reopening the app: the setup closes and the undo history is cleared.
+   */
+  replaceProject(project: Project): void;
 }
 
 /** Shorter drags than this make no wall. */
@@ -265,7 +272,11 @@ export function createEditor(options: EditorOptions = {}): Editor {
     notify();
   };
 
-  const restore = (project: Project) => {
+  const restore = (snapshot: Project) => {
+    // The export time belongs to the file on disk, not to the edit history.
+    const { lastExportedAt } = state.project;
+    const { lastExportedAt: _, ...rest } = snapshot;
+    const project: Project = lastExportedAt === undefined ? rest : { ...rest, lastExportedAt };
     state = { ...state, project };
     drag = null;
     notify();
@@ -303,6 +314,18 @@ export function createEditor(options: EditorOptions = {}): Editor {
       future = future.slice(1);
       past = [...past, state.project];
       restore(next);
+    },
+    markExported(at) {
+      if (state.project.lastExportedAt === at) return;
+      state = { ...state, project: { ...state.project, lastExportedAt: at } };
+      notify();
+    },
+    replaceProject(project) {
+      state = { project, setup: null };
+      past = [];
+      future = [];
+      drag = null;
+      notify();
     },
   };
 }

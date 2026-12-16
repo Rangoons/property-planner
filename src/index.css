@@ -254,6 +254,32 @@ button.primary {
   background: #eef2f4;
 }
 
+.menu-note {
+  margin: 4px 0 0;
+  padding: 6px 10px 2px;
+  border-top: 1px solid #eef2f4;
+  color: #6b767e;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.export-reminder {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(560px, calc(100% - 24px));
+  padding: 8px 10px 8px 14px;
+  border-radius: 8px;
+  background: #fffaf0;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.12);
+  font-size: 14px;
+  transform: translateX(-50%);
+}
+
 /* Property setup */
 
 .setup-backdrop {
