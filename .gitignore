@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.DS_Store
+.env*
+
+# Personal data: project exports and property images never go in the repo
+*.homeplan
+private/
