@@ -1,7 +1,7 @@
 // The level's wall graph: corners joined by walls. Adding a wall merges it
 // into the graph so walls never overlap or cross: they meet at shared corners.
 
-import type { Corner, Id, Level, Vec2, Wall } from './model';
+import type { Corner, Id, Level, SwatchId, Vec2, Wall, WallFace, WallFinish, WallSide } from './model';
 import type { IdGenerator } from './project';
 import { DEFAULT_WALL_THICKNESS } from './project';
 import { GRID_SIZE, snapToGrid } from './units';
@@ -453,6 +453,9 @@ export interface WallSolid {
    * window or opening, boxes beside it, below its sill and above its top.
    */
   boxes: WallBox[];
+  /** Finishes on each face, relative to start→end. */
+  left: WallFinish;
+  right: WallFinish;
 }
 
 /** A stretch along a wall, from its start, and a height range. */
@@ -529,6 +532,8 @@ export function wallSolids(level: Level): WallSolid[] {
       length: length + back + forward,
       angle: Math.atan2(dir.y, dir.x),
       boxes,
+      left: wall.left,
+      right: wall.right,
     };
   });
 }
@@ -556,4 +561,23 @@ export function shownWalls(solids: readonly WallSolid[], mode: WallMode, cutaway
       .map((box) => ({ ...box, height: Math.min(box.height, WALL_STUB_HEIGHT - box.bottom) }));
     return { ...solid, height: Math.min(solid.height, WALL_STUB_HEIGHT), boxes };
   });
+}
+
+/** Sets the paint on wall faces. */
+export function paintWallFaces(level: Level, faces: readonly WallFace[], paint: SwatchId): Level {
+  const sides = new Map<Id, Set<WallSide>>();
+  for (const { wallId, side } of faces) sides.set(wallId, (sides.get(wallId) ?? new Set()).add(side));
+  let changed = false;
+  const walls = level.walls.map((wall) => {
+    const paintSides = sides.get(wall.id);
+    if (!paintSides) return wall;
+    let next = wall;
+    for (const side of paintSides) {
+      if (next[side].paint === paint) continue;
+      next = { ...next, [side]: { ...next[side], paint } };
+    }
+    if (next !== wall) changed = true;
+    return next;
+  });
+  return changed ? { ...level, walls } : level;
 }

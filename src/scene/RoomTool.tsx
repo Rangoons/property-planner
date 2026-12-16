@@ -2,7 +2,7 @@ import { Html } from '@react-three/drei';
 import type { ThreeEvent } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import type { Vec2 } from '../core/model';
-import { isDraggingItem, isMovingOpening, toolEvent, useEditorQuery } from '../store';
+import { isDraggingItem, isDrawingTool, isMovingOpening, toolEvent, useEditorQuery } from '../store';
 import { fromScene, sceneYaw, toScene } from './coords';
 
 const GROUND_SIZE = 4000;
@@ -12,7 +12,7 @@ const GROUND_SIZE = 4000;
  * while a tool is drawing or placing, or an item is being dragged.
  */
 export function GroundInput() {
-  const active = useEditorQuery((q) => q.activeTool() !== 'select' || q.isDraggingItem());
+  const active = useEditorQuery((q) => isDrawingTool(q.activeTool()) || q.isDraggingItem());
   const lastPoint = useRef<Vec2 | null>(null);
 
   // An item drag released off the plan (over a panel, say) still ends where the item last was.

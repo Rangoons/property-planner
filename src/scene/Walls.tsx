@@ -2,6 +2,8 @@ import type { ThreeEvent } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import { Plane, Vector3 } from 'three';
 import { cameraFacing } from '../core/camera';
+import { DEFAULT_PAINT, swatchById } from '../core/swatches';
+import type { WallFinish } from '../core/model';
 import { shownWalls } from '../core/walls';
 import { isDraggingWall, toolEvent, useEditorQuery } from '../store';
 import { useCameraStore } from './cameraStore';
@@ -9,7 +11,8 @@ import { fromScene, sceneYaw, toScene } from './coords';
 import { pickOnClick } from './picking';
 import { useWallMode } from './wallModeStore';
 
-const WALL_COLOR = '#f2efe8';
+/** The top and ends of a wall: plain white, as cut drywall reads in The Sims. */
+const CAP_COLOR = '#f2efe8';
 const SELECTED_COLOR = '#8fb8f5';
 /** Walls a typed size or a drag is moving, before it's kept. */
 const MOVING_COLOR = '#f5b971';
@@ -51,6 +54,10 @@ function dragHandlers(wallId: string, selected: boolean) {
   };
 }
 
+function paintOf(finish: WallFinish) {
+  return swatchById(finish.paint ?? DEFAULT_PAINT) ?? swatchById(DEFAULT_PAINT)!;
+}
+
 export function Walls() {
   const mode = useWallMode();
   // Whole degrees are plenty to tell which walls face the camera, and keep
@@ -77,13 +84,20 @@ export function Walls() {
     <group>
       {shown.map((wall) => {
         const selected = selection?.kind === 'wall' && selection.id === wall.wallId;
-        const color = moving.has(wall.wallId) ? MOVING_COLOR : selected ? SELECTED_COLOR : WALL_COLOR;
+        const left = paintOf(wall.left);
+        const right = paintOf(wall.right);
+        // Box faces in order: +x, -x (ends), +y, -y (top, bottom), +z, -z.
+        const highlight = moving.has(wall.wallId) ? MOVING_COLOR : selected ? SELECTED_COLOR : null;
+        const faces = [CAP_COLOR, CAP_COLOR, CAP_COLOR, CAP_COLOR, right.color, left.color];
         const handlers = dragHandlers(wall.wallId, selected);
-        // The box's local +z points to the right of start→end on the plan.
+        // The box's local +z points to the right of start→end on the plan
+        // (see coords.ts), so the side of the hit is the side of the wall.
+        // Using the hit point rather than the face normal lets a click on
+        // a wall's top still pick the nearer side.
         const onClick = pickOnClick((e) => ({
           kind: 'wall',
           wallId: wall.wallId,
-          face: (e.face?.normal.z ?? 0) > 0 ? 'right' : 'left',
+          face: e.object.worldToLocal(e.point.clone()).z > 0 ? 'right' : 'left',
         }));
         // One box per piece: the wall is split around its doors and windows.
         return wall.boxes.map((box, i) => (
@@ -97,7 +111,14 @@ export function Walls() {
             onClick={onClick}
           >
             <boxGeometry args={[box.length, box.height, wall.thickness]} />
-            <meshStandardMaterial color={color} roughness={0.9} />
+            {faces.map((color, f) => (
+              <meshStandardMaterial
+                key={f}
+                attach={`material-${f}`}
+                color={highlight ?? color}
+                roughness={f >= 4 ? (f === 4 ? right : left).roughness : 0.9}
+              />
+            ))}
           </mesh>
         ));
       })}

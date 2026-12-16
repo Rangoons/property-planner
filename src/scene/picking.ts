@@ -13,6 +13,8 @@ export function pickOnClick(target: (event: ThreeEvent<MouseEvent>) => HitTarget
   return (event: ThreeEvent<MouseEvent>) => {
     event.stopPropagation();
     if (event.delta > CLICK_SLOP_PX) return;
-    toolEvent({ type: 'click', target: target(event) });
+    // Shift or Option paints just the clicked wall.
+    const modifier = event.nativeEvent.shiftKey || event.nativeEvent.altKey;
+    toolEvent({ type: 'click', target: target(event), ...(modifier ? { modifier } : {}) });
   };
 }

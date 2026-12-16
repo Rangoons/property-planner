@@ -86,7 +86,7 @@ The tools are **Room**, **Wall**, **Doors**, **Windows**, **Openings**, **Stairs
 
 - **Room tool:** drag a rectangle to get four walls. It snaps to a 6" grid and shows the size while you drag.
 - **Wall tool:** drag to draw a wall. Walls snap to the grid and to 0°, 45° and 90° angles, and connect to existing walls and corners.
-- **Rooms are found automatically** from closed loops of walls, as in The Sims. Deleting the wall between two rooms merges them, and drawing a wall across a room splits it. When rooms merge or split, the larger piece keeps the name and finishes.
+- **Rooms are found automatically** from closed loops of walls, as in The Sims. Deleting the wall between two rooms merges them, and drawing a wall across a room splits it. When rooms merge or split, the larger piece keeps the name and finishes, and a piece split off keeps the floor.
 - **Typing sizes:** select a rectangular room to type its width × length, or select a wall to type its length.
   - Room sizes are inside measurements, from wall face to wall face, as you'd measure with a tape.
   - Moving a shared wall resizes the room on the other side, and you see the change as you type.
