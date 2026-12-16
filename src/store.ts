@@ -142,6 +142,12 @@ export function redo(): void {
   editor.redo();
 }
 
+/** How high the current level's floor is off the ground, in feet, for the camera. */
+export function currentElevation(): number {
+  const current = editor.query.currentLevel().id;
+  return editor.query.levelStack().find((l) => l.id === current)?.elevation ?? 0;
+}
+
 /** Whether a left-button drag on the ground belongs to a tool (drawing or placing) rather than the camera. */
 export function isDrawingToolActive(): boolean {
   return editor.query.activeTool() !== 'select';

@@ -37,10 +37,6 @@ button {
   font-size: 14px;
 }
 
-.top-bar-title {
-  margin-right: 8px;
-}
-
 .top-bar button {
   padding: 4px 10px;
   border: 1px solid #c9d1d7;
@@ -616,4 +612,22 @@ button.primary {
   display: block;
   margin-top: 6px;
   color: #55616a;
+}
+
+.level-switcher {
+  display: flex;
+  gap: 2px;
+  margin-right: 8px;
+}
+
+.level-switcher .side-panel-field {
+  grid-template-columns: auto 72px;
+  padding: 4px 8px;
+}
+
+.menu-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
 }
