@@ -1,0 +1,62 @@
+import { useState, type ReactNode } from 'react';
+import type { ToolName } from '../core/editor';
+import { selectTool, useEditorQuery } from '../store';
+
+type Mode = 'build' | 'decorate';
+
+const BUILD_TOOLS: { tool: ToolName; label: string; icon: ReactNode }[] = [
+  {
+    tool: 'room',
+    label: 'Room',
+    icon: (
+      <svg viewBox="0 0 48 48" aria-hidden="true">
+        <rect x="8" y="8" width="32" height="32" rx="1" fill="#f2efe8" stroke="#55606a" strokeWidth="5" />
+      </svg>
+    ),
+  },
+];
+
+export function BottomPanel() {
+  const [mode, setMode] = useState<Mode>('build');
+  const activeTool = useEditorQuery((q) => q.activeTool());
+
+  const switchMode = (next: Mode) => {
+    setMode(next);
+    selectTool('select');
+  };
+
+  return (
+    <footer className="bottom-panel">
+      <nav className="mode-tabs" role="tablist">
+        {(['build', 'decorate'] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            role="tab"
+            aria-selected={mode === m}
+            className={mode === m ? 'active' : ''}
+            onClick={() => switchMode(m)}
+          >
+            {m === 'build' ? 'Build' : 'Decorate'}
+          </button>
+        ))}
+      </nav>
+      <div className="catalog">
+        {mode === 'build' &&
+          BUILD_TOOLS.map(({ tool, label, icon }) => (
+            <button
+              key={tool}
+              type="button"
+              className={`catalog-item${activeTool === tool ? ' active' : ''}`}
+              aria-pressed={activeTool === tool}
+              onClick={() => selectTool(activeTool === tool ? 'select' : tool)}
+            >
+              {icon}
+              <span>{label}</span>
+            </button>
+          ))}
+        {mode === 'decorate' && <p className="catalog-empty">Paint, floors and more are coming soon.</p>}
+      </div>
+    </footer>
+  );
+}

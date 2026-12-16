@@ -3,6 +3,9 @@ import { Canvas } from '@react-three/fiber';
 import { SRGBColorSpace } from 'three';
 import { CameraRig } from './CameraRig';
 import { Ground } from './Ground';
+import { RoomLabels } from './RoomLabels';
+import { GroundInput, RoomToolPreview } from './RoomTool';
+import { Walls } from './Walls';
 
 // One scene unit is one foot, matching the editor core.
 export function Scene() {
@@ -27,6 +30,10 @@ export function Scene() {
         fadeDistance={2500}
         fadeStrength={1.5}
       />
+      <Walls />
+      <RoomLabels />
+      <RoomToolPreview />
+      <GroundInput />
       <CameraRig />
     </Canvas>
   );

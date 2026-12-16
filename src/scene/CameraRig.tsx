@@ -2,6 +2,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect } from 'react';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { cameraPose, orbit, pan, readWheel, tick, zoomBy } from '../core/camera';
+import { isDrawingToolActive } from '../store';
 import { cameraActions, updateCamera, useCameraStore } from './cameraStore';
 import { toThree } from './coords';
 
@@ -56,6 +57,8 @@ export function CameraRig() {
     const onPointerDown = (event: PointerEvent) => {
       if (drag) return;
       const withModifier = event.altKey || event.shiftKey || event.metaKey || event.ctrlKey;
+      // A plain left drag draws while a drawing tool (such as Room) is picked.
+      if (event.button === 0 && !withModifier && isDrawingToolActive()) return;
       drag = {
         id: event.pointerId,
         x: event.clientX,

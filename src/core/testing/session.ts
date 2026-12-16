@@ -1,10 +1,21 @@
-import { createEditor, type Command, type Editor, type Queries, type ToolEvent } from '../editor';
+import {
+  createEditor,
+  type Command,
+  type Editor,
+  type Queries,
+  type ToolEvent,
+  type ToolName,
+} from '../editor';
+import type { Vec2 } from '../model';
 
 /** One thing the user does, in the order they do it. */
 export type SessionStep =
   | { tool: ToolEvent }
+  | { selectTool: ToolName }
   | { typed: string }
-  | { command: Command };
+  | { command: Command }
+  | 'undo'
+  | 'redo';
 
 /** Deterministic ids, so tests read the same on every run. */
 function sequentialIds() {
@@ -13,9 +24,27 @@ function sequentialIds() {
 }
 
 function playStep(editor: Editor, step: SessionStep): void {
-  if ('tool' in step) editor.toolEvent(step.tool);
+  if (step === 'undo') editor.undo();
+  else if (step === 'redo') editor.redo();
+  else if ('tool' in step) editor.toolEvent(step.tool);
+  else if ('selectTool' in step) editor.selectTool(step.selectTool);
   else if ('typed' in step) editor.typeValue(step.typed);
   else editor.dispatch(step.command);
+}
+
+/** Pressing at `from`, moving through `via`, and releasing at `to`. */
+export function drag(from: Vec2, to: Vec2, ...via: Vec2[]): SessionStep[] {
+  return [
+    { tool: { type: 'pointerDown', point: from } },
+    ...via.map((point): SessionStep => ({ tool: { type: 'pointerMove', point } })),
+    { tool: { type: 'pointerMove', point: to } },
+    { tool: { type: 'pointerUp', point: to } },
+  ];
+}
+
+/** Picking the Room tool and dragging out one rectangle. */
+export function drawRoom(from: Vec2, to: Vec2): SessionStep[] {
+  return [{ selectTool: 'room' }, ...drag(from, to)];
 }
 
 /**

@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
-import { createEditor, type Command, type Queries } from './core/editor';
+import { createEditor, type Command, type Queries, type ToolEvent, type ToolName } from './core/editor';
 import { createMemoryImageStore } from './core/imageStore';
 import type { Id } from './core/model';
 
 // Zustand is the bridge from the editor core to React. The core owns the
-// project and the setup; this store only counts changes so components
+// project, the setup and the tool state; this store only counts changes so components
 // re-render.
 const editor = createEditor();
 
@@ -50,6 +50,27 @@ export function dispatch(command: Command): void {
 
 export function typeValue(text: string): void {
   editor.typeValue(text);
+}
+
+export function selectTool(tool: ToolName): void {
+  editor.selectTool(tool);
+}
+
+export function toolEvent(event: ToolEvent): void {
+  editor.toolEvent(event);
+}
+
+export function undo(): void {
+  editor.undo();
+}
+
+export function redo(): void {
+  editor.redo();
+}
+
+/** Whether a left-button drag on the ground belongs to a drawing tool rather than the camera. */
+export function isDrawingToolActive(): boolean {
+  return editor.query.activeTool() !== 'select';
 }
 
 /** An object URL for an image in the store, or null while it loads. */

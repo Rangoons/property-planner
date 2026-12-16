@@ -1,6 +1,7 @@
 import { Scene } from './scene/Scene';
 import { PropertySetup } from './setup/PropertySetup';
-import { TopBar } from './TopBar';
+import { BottomPanel } from './ui/BottomPanel';
+import { TopBar } from './ui/TopBar';
 import { ViewButtons } from './ViewButtons';
 
 export function App() {
@@ -9,6 +10,7 @@ export function App() {
       <TopBar />
       <Scene />
       <ViewButtons />
+      <BottomPanel />
       <PropertySetup />
     </div>
   );
