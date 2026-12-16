@@ -1,27 +1,39 @@
-import { useState, type ReactNode } from 'react';
-import { catalogCategory, catalogEntry } from '../core/catalog';
+import { Fragment, useState, type ReactNode } from 'react';
+import { catalogCategory, catalogEntry, openingCatalog, type OpeningEntry } from '../core/catalog';
 import { STAIRS_NEED_LEVEL_ABOVE, type ToolName } from '../core/editor';
 import { STAIRS_ID } from '../core/stairs';
-import { FLOORS, PAINT, type SwatchSet } from '../core/swatches';
+import { FLOORS, PAINT, SIDING, type SwatchSet } from '../core/swatches';
 import { pickItem, selectTool, useEditorQuery } from '../store';
 import { ItemThumbnail } from './ItemThumbnail';
+import { OpeningThumbnail } from './OpeningThumbnail';
 import { SwatchPicker } from './SwatchPicker';
 
 const FURNITURE = catalogCategory('furniture');
 const STAIRS = catalogEntry(STAIRS_ID)!;
 
+const OPENING_GROUPS: { label: string; entries: OpeningEntry[] }[] = [
+  { label: 'Doors', entries: openingCatalog('door') },
+  { label: 'Windows', entries: openingCatalog('window') },
+  { label: 'Openings', entries: openingCatalog('opening') },
+];
+
 type Mode = 'build' | 'decorate';
 
-type DecorateCategory = 'paint' | 'floor' | 'furniture';
+type DecorateCategory = 'paint' | 'floor' | 'siding' | 'furniture';
 
-/** The Decorate catalog's categories. Siding and kitchen come later. */
+/** The Decorate catalog's categories. Kitchen comes later. */
 const DECORATE_CATEGORIES: readonly { id: DecorateCategory; name: string }[] = [
   { id: 'paint', name: PAINT.name },
   { id: 'floor', name: FLOORS.name },
+  { id: 'siding', name: SIDING.name },
   { id: 'furniture', name: 'Furniture' },
 ];
 
-const SWATCH_SETS: Record<Exclude<DecorateCategory, 'furniture'>, SwatchSet> = { paint: PAINT, floor: FLOORS };
+const SWATCH_SETS: Record<Exclude<DecorateCategory, 'furniture'>, SwatchSet> = {
+  paint: PAINT,
+  floor: FLOORS,
+  siding: SIDING,
+};
 
 const BUILD_TOOLS: { tool: ToolName; label: string; icon: ReactNode }[] = [
   {
@@ -48,7 +60,7 @@ export function BottomPanel() {
   const [mode, setMode] = useState<Mode>('build');
   const [category, setCategory] = useState<DecorateCategory>('paint');
   const activeTool = useEditorQuery((q) => q.activeTool());
-  const placing = useEditorQuery((q) => q.itemPreview()?.catalogId ?? null);
+  const placing = useEditorQuery((q) => q.itemPreview()?.catalogId ?? q.pickedOpening());
   const canPlaceStairs = useEditorQuery((q) => q.canPlaceStairs());
   // Shown after pressing Stairs on a level with nothing above it.
   const [stairsHelp, setStairsHelp] = useState(false);
@@ -89,6 +101,7 @@ export function BottomPanel() {
               <span>{label}</span>
             </button>
           ))}
+        {mode === 'build' && <h3 className="catalog-category">Stairs</h3>}
         {mode === 'build' && (
           <button
             type="button"
@@ -114,6 +127,29 @@ export function BottomPanel() {
             </button>
           </p>
         )}
+        {mode === 'build' &&
+          OPENING_GROUPS.map(({ label, entries }) => (
+            <Fragment key={label}>
+              <h3 className="catalog-category">{label}</h3>
+              {entries.map((entry) => (
+                <button
+                  key={entry.id}
+                  type="button"
+                  className={`catalog-item${placing === entry.id ? ' active' : ''}`}
+                  aria-pressed={placing === entry.id}
+                  title={`Drag ${entry.kind === 'opening' ? 'an opening' : `a ${entry.name.toLowerCase()}`} onto a wall`}
+                  onPointerDown={(e) => {
+                    if (e.button !== 0) return;
+                    e.preventDefault();
+                    pickItem(entry.id);
+                  }}
+                >
+                  <OpeningThumbnail entry={entry} />
+                  <span>{entry.name}</span>
+                </button>
+              ))}
+            </Fragment>
+          ))}
         {mode === 'decorate' && (
           <>
             <nav className="catalog-categories" aria-label="Decorate">

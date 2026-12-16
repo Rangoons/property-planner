@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_FLOOR } from './project';
-import { DEFAULT_PAINT, FLOORS, PAINT, SWATCH_SETS, swatchById, swatchSetOf } from './swatches';
+import { DEFAULT_PAINT, DEFAULT_SIDING, FLOORS, PAINT, SIDING, SWATCH_SETS, swatchById, swatchSetOf } from './swatches';
 
 const all = SWATCH_SETS.flatMap((set) => set.groups.flatMap((g) => g.swatches.map((s) => ({ set, swatch: s }))));
 
@@ -22,6 +22,19 @@ describe('swatch sets', () => {
       'Carpet',
       'Concrete',
     ]);
+  });
+
+  it('offers board and batten in paint colors and stains, plus lap, brick and stucco siding', () => {
+    expect(SIDING.groups.map((g) => g.name)).toEqual([
+      'Board and batten, painted',
+      'Board and batten, stained',
+      'Horizontal lap',
+      'Brick',
+      'Stucco',
+    ]);
+    expect(SIDING.groups[0]!.swatches.length).toBeGreaterThanOrEqual(4);
+    expect(SIDING.groups[1]!.swatches.length).toBeGreaterThanOrEqual(3);
+    expect(swatchSetOf(DEFAULT_SIDING)).toBe(SIDING);
   });
 
   it('gives every swatch a unique id under its set, a name and an sRGB color', () => {

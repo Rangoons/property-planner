@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CATALOG, catalogCategory, catalogEntry } from './catalog';
+import { CATALOG, catalogCategory, catalogEntry, OPENING_CATALOG, openingCatalog, openingEntry } from './catalog';
 
 describe('the catalog', () => {
   it('has the starter furniture set', () => {
@@ -39,5 +39,31 @@ describe('the catalog', () => {
 
   it('finds nothing for an unknown id', () => {
     expect(catalogEntry('furniture.unicorn')).toBeUndefined();
+  });
+});
+
+describe('the opening catalog', () => {
+  it('has the doors, windows and doorless opening', () => {
+    expect(openingCatalog('door').map((e) => e.name)).toEqual([
+      'Interior door',
+      'Exterior door',
+      'Sliding glass door',
+      'French door',
+      'Pocket door',
+      'Barn door',
+    ]);
+    expect(openingCatalog('window').map((e) => e.name)).toEqual(['Single window', 'Double window', 'Picture window']);
+    expect(openingCatalog('opening').map((e) => e.name)).toEqual(['Opening']);
+  });
+
+  it('gives each type a default size, with doors and openings standing on the floor', () => {
+    expect(openingEntry('door.interior')?.defaultSize).toEqual({ width: 2.5, height: 6 + 8 / 12, sillHeight: 0 });
+    expect(openingEntry('window.single')?.defaultSize).toEqual({ width: 3, height: 4, sillHeight: 3 });
+    for (const entry of OPENING_CATALOG) {
+      expect(entry.defaultSize.width).toBeGreaterThan(0);
+      expect(entry.defaultSize.height).toBeGreaterThan(0);
+      if (entry.kind !== 'window') expect(entry.defaultSize.sillHeight).toBe(0);
+    }
+    expect(new Set(OPENING_CATALOG.map((e) => e.id)).size).toBe(OPENING_CATALOG.length);
   });
 });

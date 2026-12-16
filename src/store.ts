@@ -129,6 +129,11 @@ export function rotate(byDeg: number): void {
   editor.rotate(byDeg);
 }
 
+/** Whether a door, window or opening is being placed or dragged. */
+export function isMovingOpening(): boolean {
+  return editor.query.isMovingOpening();
+}
+
 /** Whether an item is being dragged. */
 export function isDraggingItem(): boolean {
   return editor.query.isDraggingItem();
