@@ -27,7 +27,7 @@ export function Ground() {
   if (!shown) return null;
   return (
     <>
-      <mesh rotation-x={-Math.PI / 2} position={[0, -0.2, 0]} onClick={pickOnClick(() => ({ kind: 'ground' }))}>
+      <mesh rotation-x={-Math.PI / 2} position={[0, -0.2, 0]} receiveShadow onClick={pickOnClick(() => ({ kind: 'ground' }))}>
         <planeGeometry args={[GRASS_SIZE, GRASS_SIZE]} />
         <meshStandardMaterial color={GRASS} roughness={1} polygonOffset polygonOffsetFactor={2} polygonOffsetUnits={2} />
       </mesh>

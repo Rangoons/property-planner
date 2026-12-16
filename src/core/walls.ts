@@ -1,7 +1,7 @@
 // The level's wall graph: corners joined by walls. Adding a wall merges it
 // into the graph so walls never overlap or cross: they meet at shared corners.
 
-import type { Corner, Id, Level, Vec2, Wall } from './model';
+import type { Corner, Id, Level, SwatchId, Vec2, Wall, WallFace, WallFinish, WallSide } from './model';
 import type { IdGenerator } from './project';
 import { DEFAULT_WALL_THICKNESS } from './project';
 import { GRID_SIZE, snapToGrid } from './units';
@@ -434,6 +434,9 @@ export interface WallSolid {
   length: number;
   /** Direction of start→end, in radians from the plan's +x axis toward +y. */
   angle: number;
+  /** Finishes on each face, relative to start→end. */
+  left: WallFinish;
+  right: WallFinish;
 }
 
 export function wallSolids(level: Level): WallSolid[] {
@@ -474,6 +477,8 @@ export function wallSolids(level: Level): WallSolid[] {
       center: { x: (start.x + end.x) / 2 + dir.x * shift, y: (start.y + end.y) / 2 + dir.y * shift },
       length: length + back + forward,
       angle: Math.atan2(dir.y, dir.x),
+      left: wall.left,
+      right: wall.right,
     };
   });
 }
@@ -497,4 +502,23 @@ export function shownWalls(solids: readonly WallSolid[], mode: WallMode, cutaway
     const stub = mode === 'down' || (mode === 'cutaway' && cut.has(solid.wallId));
     return stub ? { ...solid, height: Math.min(solid.height, WALL_STUB_HEIGHT) } : solid;
   });
+}
+
+/** Sets the paint on wall faces. */
+export function paintWallFaces(level: Level, faces: readonly WallFace[], paint: SwatchId): Level {
+  const sides = new Map<Id, Set<WallSide>>();
+  for (const { wallId, side } of faces) sides.set(wallId, (sides.get(wallId) ?? new Set()).add(side));
+  let changed = false;
+  const walls = level.walls.map((wall) => {
+    const paintSides = sides.get(wall.id);
+    if (!paintSides) return wall;
+    let next = wall;
+    for (const side of paintSides) {
+      if (next[side].paint === paint) continue;
+      next = { ...next, [side]: { ...next[side], paint } };
+    }
+    if (next !== wall) changed = true;
+    return next;
+  });
+  return changed ? { ...level, walls } : level;
 }

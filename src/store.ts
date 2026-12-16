@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
-import type { Command, Editor, Queries, SizeField, ToolEvent, ToolName } from './core/editor';
-import type { Id } from './core/model';
+import type { ActiveTool, Command, Editor, Queries, SizeField, ToolEvent, ToolName } from './core/editor';
+import type { Id, SwatchId } from './core/model';
 import { exportStatus, type ExportStatus } from './core/exportReminder';
 import { openEditor, startAutosave } from './core/persistence';
 import {
@@ -148,9 +148,22 @@ export function currentElevation(): number {
   return editor.query.levelStack().find((l) => l.id === current)?.elevation ?? 0;
 }
 
+/** Whether a tool draws or places by dragging on the ground, rather than acting on clicks. */
+export function isDrawingTool(tool: ActiveTool): boolean {
+  return tool === 'room' || tool === 'wall' || tool === 'place';
+}
+
 /** Whether a left-button drag on the ground belongs to a tool (drawing or placing) rather than the camera. */
 export function isDrawingToolActive(): boolean {
-  return editor.query.activeTool() !== 'select';
+  return isDrawingTool(editor.query.activeTool());
+}
+
+export function pickSwatch(swatchId: SwatchId): void {
+  editor.pickSwatch(swatchId);
+}
+
+export function setJustThisWall(on: boolean): void {
+  editor.setJustThisWall(on);
 }
 
 /** An object URL for an image in the store, or null while it loads. */
