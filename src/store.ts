@@ -1,38 +1,69 @@
 import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
-import { createEditor, type Command, type Queries, type ToolEvent, type ToolName } from './core/editor';
-import { createMemoryImageStore } from './core/imageStore';
+import type { Command, Editor, Queries, ToolEvent, ToolName } from './core/editor';
 import type { Id } from './core/model';
+import { openEditor, startAutosave } from './core/persistence';
+import { createMemoryStorage, type ProjectStorage } from './core/storage';
+import { createIndexedDbStorage, requestPersistentStorage } from './storage/indexedDb';
 
 // Zustand is the bridge from the editor core to React. The core owns the
 // project, the setup and the tool state; this store only counts changes so components
 // re-render.
-const editor = createEditor();
+let editor: Editor;
 
-/** Satellite images by id. In memory until autosave makes it persistent. */
-export const imageStore = createMemoryImageStore<Blob>();
+/** The project and its satellite images, kept in IndexedDB. */
+let storage: ProjectStorage<Blob> = createIndexedDbStorage();
 
 const useEditorStore = create<{ version: number }>(() => ({ version: 0 }));
-
-editor.subscribe(() => useEditorStore.setState((s) => ({ version: s.version + 1 })));
 
 // Images uploaded this session that the project may no longer use.
 const uploadedImageIds = new Set<Id>();
 
-editor.subscribe(() => {
-  if (editor.query.setup()) return;
-  const keep = editor.query.project().site.imageId;
-  for (const id of uploadedImageIds) {
-    if (id === keep) continue;
-    uploadedImageIds.delete(id);
-    void imageStore.delete(id);
-  }
-});
+/**
+ * Restores the saved project, or starts a new one on first run, and saves
+ * every change from then on. Call once, before rendering.
+ */
+export async function startEditor(): Promise<void> {
+  const opened = await openEditor(storage).catch((error: unknown) => {
+    // Without IndexedDB the app still works, but nothing is kept.
+    console.error('Could not open saved data; changes will not be saved', error);
+    storage = createMemoryStorage();
+    return openEditor(storage);
+  });
+  editor = opened.editor;
+  if (!opened.restored) void requestPersistentStorage().catch(() => {});
 
-/** Puts an uploaded image in the store and returns its id. */
+  editor.subscribe(() => useEditorStore.setState((s) => ({ version: s.version + 1 })));
+
+  editor.subscribe(() => {
+    if (editor.query.setup()) return;
+    const keep = editor.query.project().site.imageId;
+    for (const id of uploadedImageIds) {
+      if (id === keep) continue;
+      uploadedImageIds.delete(id);
+      void storage.delete(id);
+    }
+  });
+
+  // Save a pending change before the page goes away.
+  const autosave = startAutosave(editor, storage, {
+    timer: {
+      set: (callback, delayMs) => setTimeout(callback, delayMs),
+      clear: (handle) => clearTimeout(handle as number),
+    },
+    onError: (error) => console.error('Autosave failed', error),
+  });
+  const flush = () => void autosave.flush();
+  addEventListener('pagehide', flush);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flush();
+  });
+}
+
+/** Puts an uploaded image in storage and returns once it is saved. */
 export async function storeImage(id: Id, image: Blob): Promise<void> {
   uploadedImageIds.add(id);
-  await imageStore.put(id, image);
+  await storage.put(id, image);
 }
 
 /**
@@ -81,7 +112,7 @@ export function useImageUrl(imageId: Id | null): string | null {
     if (!imageId) return;
     let cancelled = false;
     let objectUrl: string | undefined;
-    void imageStore.get(imageId).then((blob) => {
+    void storage.get(imageId).then((blob) => {
       if (cancelled || !blob) return;
       objectUrl = URL.createObjectURL(blob);
       setUrl(objectUrl);

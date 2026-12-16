@@ -9,6 +9,8 @@ export interface ImageStore<Image> {
   put(id: Id, image: Image): Promise<void>;
   get(id: Id): Promise<Image | undefined>;
   delete(id: Id): Promise<void>;
+  /** The ids of every image held. */
+  ids(): Promise<Id[]>;
 }
 
 export function createMemoryImageStore<Image>(): ImageStore<Image> {
@@ -21,5 +23,6 @@ export function createMemoryImageStore<Image>(): ImageStore<Image> {
     delete: async (id) => {
       images.delete(id);
     },
+    ids: async () => [...images.keys()],
   };
 }

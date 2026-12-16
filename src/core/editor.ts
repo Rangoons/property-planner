@@ -113,6 +113,7 @@ export interface Editor {
 export const HISTORY_LIMIT = 200;
 
 export interface EditorOptions {
+  /** A saved project to restore. Without one, the editor starts a new project. */
   project?: Project;
   newId?: IdGenerator;
 }
@@ -124,11 +125,11 @@ interface State {
 
 export function createEditor(options: EditorOptions = {}): Editor {
   const newId = options.newId ?? nanoid;
-  const initial = options.project ?? newProject(newId);
   let state: State = {
-    project: initial,
-    // A project without an image opens the setup.
-    setup: initial.site.imageId === null ? startSetup() : null,
+    project: options.project ?? newProject(newId),
+    // A new project opens the first-run setup. A restored one never does,
+    // even if the setup was skipped; it can be run again from the menu.
+    setup: options.project ? null : startSetup(),
   };
   const listeners = new Set<() => void>();
   let activeTool: ToolName = 'select';
