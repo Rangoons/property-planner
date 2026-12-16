@@ -5,7 +5,7 @@ import { CameraRig } from './CameraRig';
 import { Ground } from './Ground';
 import { RoomFloors } from './RoomFloors';
 import { RoomLabels } from './RoomLabels';
-import { GroundInput, RoomToolPreview } from './RoomTool';
+import { GroundInput, RoomToolPreview, WallToolPreview } from './RoomTool';
 import { Walls } from './Walls';
 
 // One scene unit is one foot, matching the editor core.
@@ -35,6 +35,7 @@ export function Scene() {
       <Walls />
       <RoomLabels />
       <RoomToolPreview />
+      <WallToolPreview />
       <GroundInput />
       <CameraRig />
     </Canvas>

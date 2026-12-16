@@ -16,7 +16,7 @@ import {
 } from './setup';
 import { formatLength, snapToGrid } from './units';
 import { cutawayWalls, roomFloors, roomLabels, roomSize, syncRooms, type RoomFloor, type RoomLabel } from './rooms';
-import { addRectangleWalls, removeWalls, wallLength, wallSolids, type WallSolid } from './walls';
+import { addRectangleWalls, addWall, removeWalls, snapWallPoint, wallLength, wallSolids, type WallSolid } from './walls';
 
 /**
  * What a click in the 3D view landed on, found by the shell's raycast.
@@ -46,7 +46,7 @@ export type SelectionView =
   | { kind: 'room'; id: Id; name: string; size: string };
 
 /** The tools in the bottom panel. `select` is the default. */
-export type ToolName = 'select' | 'room';
+export type ToolName = 'select' | 'room' | 'wall';
 
 /** The rectangle being dragged out with the Room tool. */
 export interface RoomToolPreview {
@@ -57,6 +57,17 @@ export interface RoomToolPreview {
   width: number;
   length: number;
   /** e.g. `12' 6" × 10'` */
+  label: string;
+}
+
+/** The wall being dragged out with the Wall tool. */
+export interface WallToolPreview {
+  /** The wall's ends, on its centerline, after snapping. */
+  from: Vec2;
+  to: Vec2;
+  /** Centerline length, corner to corner. */
+  length: number;
+  /** e.g. `12' 6"` */
   label: string;
 }
 
@@ -71,6 +82,8 @@ export type Command =
   | { type: 'deleteSelection' }
   /** Four walls around a rectangle; `from` and `to` are opposite corners on the wall centerlines. */
   | { type: 'addRoom'; levelId: Id; from: Vec2; to: Vec2 }
+  /** One wall between two points on the plan. */
+  | { type: 'addWall'; levelId: Id; from: Vec2; to: Vec2 }
   /** Runs the property setup again, to replace or realign the image. */
   | { type: 'openSetup' }
   | { type: 'cancelSetup' }
@@ -115,6 +128,7 @@ export interface Queries {
   groundImage(): GroundImage | null;
   activeTool(): ToolName;
   roomToolPreview(): RoomToolPreview | null;
+  wallToolPreview(): WallToolPreview | null;
   /** The selected wall or room, or null when nothing is selected. */
   selection(): SelectionView | null;
   /** Boxes to draw for the walls of a level (the ground level by default). */
@@ -145,6 +159,9 @@ export interface Editor {
   undo(): void;
   redo(): void;
 }
+
+/** Shorter drags than this make no wall. */
+export const MIN_WALL_LENGTH = 0.5;
 
 /** How many changes can be undone. */
 export const HISTORY_LIMIT = 200;
@@ -247,7 +264,8 @@ export function createEditor(options: EditorOptions = {}): Editor {
       };
     },
     activeTool: () => activeTool,
-    roomToolPreview: () => (drag ? roomPreview(drag.from, drag.to) : null),
+    roomToolPreview: () => (drag && activeTool === 'room' ? roomPreview(drag.from, drag.to) : null),
+    wallToolPreview: () => (drag && activeTool === 'wall' ? wallPreview(drag.from, drag.to) : null),
     selection: () => (state.selection ? selectionView(query.groundLevel(), state.selection) : null),
     wallSolids: (levelId) => wallSolids(levelById(levelId)),
     roomLabels: (levelId) => roomLabels(levelById(levelId)),
@@ -262,8 +280,11 @@ export function createEditor(options: EditorOptions = {}): Editor {
       if (activeTool === 'select' && commit({ ...state, selection: selectionOf(event.target) })) notify();
       return;
     }
-    if (activeTool !== 'room') return;
-    const point = snapToGrid(event.point);
+    if (activeTool === 'select') return;
+    const point =
+      activeTool === 'wall'
+        ? snapWallPoint(query.groundLevel(), drag?.from ?? null, event.point)
+        : snapToGrid(event.point);
     switch (event.type) {
       case 'pointerDown':
         drag = { from: point, to: point };
@@ -277,7 +298,8 @@ export function createEditor(options: EditorOptions = {}): Editor {
         if (!drag) return;
         const { from } = drag;
         drag = null;
-        run({ type: 'addRoom', levelId: query.groundLevel().id, from, to: point });
+        const levelId = query.groundLevel().id;
+        run(activeTool === 'room' ? { type: 'addRoom', levelId, from, to: point } : { type: 'addWall', levelId, from, to: point });
         break;
       }
     }
@@ -388,6 +410,11 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
         editWalls(project, command.levelId, newId, (level) => addRectangleWalls(level, from, to, newId)),
       );
     }
+    case 'addWall': {
+      const { from, to } = command;
+      if (Math.hypot(to.x - from.x, to.y - from.y) < MIN_WALL_LENGTH) return state;
+      return withProject(editWalls(project, command.levelId, newId, (level) => addWall(level, from, to, newId)));
+    }
     case 'openSetup': {
       if (setup) return state;
       return { ...state, setup: startSetup(project.site) };
@@ -463,6 +490,11 @@ function roomPreview(from: Vec2, to: Vec2): RoomToolPreview {
   const width = inside(from.x, to.x);
   const length = inside(from.y, to.y);
   return { from, to, width, length, label: `${formatLength(width)} × ${formatLength(length)}` };
+}
+
+function wallPreview(from: Vec2, to: Vec2): WallToolPreview {
+  const length = Math.hypot(to.x - from.x, to.y - from.y);
+  return { from, to, length, label: formatLength(length) };
 }
 
 function levelWith(project: Project, test: (level: Level) => boolean): Level | undefined {

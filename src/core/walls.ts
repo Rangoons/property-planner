@@ -4,6 +4,7 @@
 import type { Corner, Id, Level, Vec2, Wall } from './model';
 import type { IdGenerator } from './project';
 import { DEFAULT_WALL_THICKNESS } from './project';
+import { GRID_SIZE, snapToGrid } from './units';
 
 const EPSILON = 1e-6;
 
@@ -147,6 +148,97 @@ export function removeWalls(level: Level, wallIds: ReadonlySet<Id>): Level {
     corners: level.corners.filter((c) => used.has(c.id)),
     openings: level.openings.filter((o) => !wallIds.has(o.wallId)),
   };
+}
+
+/**
+ * Adds one wall from `from` to `to`. Where it crosses or ends on an existing
+ * wall, both are split so they meet at a shared corner.
+ */
+export function addWall(level: Level, from: Vec2, to: Vec2, newId: IdGenerator): Level {
+  const graph = new WallGraph(level, newId);
+  graph.addSegment(from, to, DEFAULT_WALL_THICKNESS);
+  return { ...level, corners: graph.corners, walls: graph.walls };
+}
+
+const snapLength = (n: number) => Math.round(n / GRID_SIZE) * GRID_SIZE + 0;
+
+/** The eight wall directions, counterclockwise from +x, 45° apart. */
+const DIRECTIONS: Vec2[] = [
+  { x: 1, y: 0 },
+  { x: 1, y: 1 },
+  { x: 0, y: 1 },
+  { x: -1, y: 1 },
+  { x: -1, y: 0 },
+  { x: -1, y: -1 },
+  { x: 0, y: -1 },
+  { x: 1, y: -1 },
+];
+
+/**
+ * Where a wall drawn from `start` (on the grid) toward `point` ends: at a
+ * multiple of 45° from `start`, on the grid.
+ */
+export function snapWallEnd(start: Vec2, point: Vec2): Vec2 {
+  const d = sub(point, start);
+  if (Math.hypot(d.x, d.y) < EPSILON) return snapToGrid(point);
+  const step = Math.round(Math.atan2(d.y, d.x) / (Math.PI / 4));
+  const dir = DIRECTIONS[(step + 8) % 8]!;
+  // Along a diagonal both coordinates move by the same amount, so the end stays on the grid.
+  const along = snapLength((d.x * dir.x + d.y * dir.y) / (dir.x * dir.x + dir.y * dir.y));
+  return { x: start.x + dir.x * along + 0, y: start.y + dir.y * along + 0 };
+}
+
+/** How close the pointer must come to a corner or wall to snap onto it, in feet. */
+export const SNAP_DISTANCE = 0.5;
+
+/** The point on segment a→b nearest to p. */
+function nearestOnSegment(p: Vec2, a: Vec2, b: Vec2): Vec2 {
+  const d = sub(b, a);
+  const len2 = d.x * d.x + d.y * d.y;
+  if (len2 < EPSILON) return a;
+  const t = Math.min(1, Math.max(0, ((p.x - a.x) * d.x + (p.y - a.y) * d.y) / len2));
+  return lerp(a, b, t);
+}
+
+/** Where the line through `from` in direction `dir` crosses segment a→b, if it does. */
+function rayHitsSegment(from: Vec2, dir: Vec2, a: Vec2, b: Vec2): Vec2 | null {
+  const s = sub(b, a);
+  const denom = cross(dir, s);
+  if (Math.abs(denom) < EPSILON) return null;
+  const u = cross(sub(a, from), dir) / denom;
+  return u >= -EPSILON && u <= 1 + EPSILON ? lerp(a, b, Math.min(1, Math.max(0, u))) : null;
+}
+
+/**
+ * Snaps a Wall tool point. A nearby corner wins; otherwise the point goes on
+ * the grid (and, for a wall's end, on a 45° line from `start`), then onto a
+ * nearby wall: where the wall's line crosses it, or else the nearest point.
+ */
+export function snapWallPoint(level: Level, start: Vec2 | null, point: Vec2): Vec2 {
+  const distance = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
+  const corner = level.corners
+    .map((c) => ({ position: c.position, gap: distance(c.position, point) }))
+    .filter((c) => c.gap <= SNAP_DISTANCE)
+    .sort((a, b) => a.gap - b.gap)[0];
+  if (corner) return corner.position;
+
+  const snapped = start ? snapWallEnd(start, point) : snapToGrid(point);
+  const wall = level.walls
+    .map((w) => {
+      const a = cornerPosition(level, w.start);
+      const b = cornerPosition(level, w.end);
+      return { a, b, gap: distance(nearestOnSegment(point, a, b), point) };
+    })
+    // A wall that already holds the start would only pull the end back onto it.
+    .filter((w) => w.gap <= SNAP_DISTANCE && !(start && paramOnSegment(start, w.a, w.b) !== null))
+    .sort((x, y) => x.gap - y.gap)[0];
+  if (!wall) return snapped;
+
+  if (start && !samePoint(start, snapped)) {
+    const hit = rayHitsSegment(start, sub(snapped, start), wall.a, wall.b);
+    if (hit) return hit;
+  }
+  return nearestOnSegment(snapped, wall.a, wall.b);
 }
 
 /** A wall as a box to draw: a footprint on the plan plus a height. */
