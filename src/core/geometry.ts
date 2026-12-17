@@ -94,7 +94,7 @@ export function inset(polygon: readonly TaggedPoint<number>[]): Vec2[] {
 }
 
 /** Splits a simple counterclockwise polygon into triangles. */
-function triangulate(polygon: readonly Vec2[]): Vec2[][] {
+export function triangulate(polygon: readonly Vec2[]): Vec2[][] {
   const points = [...polygon];
   const triangles: Vec2[][] = [];
   let guard = points.length * points.length;
@@ -103,9 +103,15 @@ function triangulate(polygon: readonly Vec2[]): Vec2[][] {
       const a = at(points, i - 1);
       const b = at(points, i);
       const c = at(points, i + 1);
-      if (cross(sub(b, a), sub(c, b)) <= EPSILON) continue;
+      const turn = cross(sub(b, a), sub(c, b));
+      if (Math.abs(turn) <= EPSILON) {
+        // A corner in a straight line adds no area; drop it so it can't stall the rest.
+        points.splice(i, 1);
+        break;
+      }
+      if (turn < 0) continue;
       const blocked = points.some(
-        (p) => p !== a && p !== b && p !== c && pointInTriangle(p, a, b, c),
+        (p) => p !== a && p !== b && p !== c && !samePoint(p, a) && !samePoint(p, b) && !samePoint(p, c) && pointInTriangle(p, a, b, c),
       );
       if (blocked) continue;
       triangles.push([a, b, c]);
@@ -119,9 +125,10 @@ function triangulate(polygon: readonly Vec2[]): Vec2[][] {
 
 function pointInTriangle(p: Vec2, a: Vec2, b: Vec2, c: Vec2): boolean {
   return (
-    cross(sub(b, a), sub(p, a)) > EPSILON &&
-    cross(sub(c, b), sub(p, b)) > EPSILON &&
-    cross(sub(a, c), sub(p, c)) > EPSILON
+    // On an edge counts as inside: an ear with another corner on its edge would cut across it.
+    cross(sub(b, a), sub(p, a)) >= -EPSILON &&
+    cross(sub(c, b), sub(p, b)) >= -EPSILON &&
+    cross(sub(a, c), sub(p, c)) >= -EPSILON
   );
 }
 

@@ -5,7 +5,9 @@
 // Every function here takes a yard and returns the next one, or the same
 // object when nothing changes, so the editor can tell a no-op from an edit.
 
-import type { Fence, FenceStyle, Id, Vec2, Yard } from './model';
+import { groundProfile } from './draping';
+import type { Fence, FenceStyle, Id, Terrain, Vec2, Yard } from './model';
+import { terrainHeight } from './terrain';
 import { formatLength } from './units';
 
 /** A fence style: what it is called, how tall it starts out, and how far apart its posts stand. */
@@ -96,10 +98,37 @@ export function fencePosts(fence: Pick<Fence, 'points' | 'closed' | 'style'>): V
   return posts;
 }
 
+/** A point along a run of fence standing on the ground: where the rail or the top of the wall is. */
+export interface RailPoint {
+  /** The plan position. */
+  at: Vec2;
+  /** Feet from the start of the run, along the plan. */
+  distance: number;
+  /** The ground height there, in feet. */
+  base: number;
+  /** `base` plus the fence's height: the fence is measured up from the ground, not from level. */
+  top: number;
+}
+
+/** A post standing straight up from the ground. */
+export interface StandingPost {
+  at: Vec2;
+  /** The ground height at its foot, in feet. */
+  base: number;
+  /** `base` plus the fence's height. */
+  top: number;
+}
+
 /** What to draw for one segment of a fence. */
 export interface FenceSegmentView extends FenceSegment {
   /** e.g. `12' 6"` */
   label: string;
+  /**
+   * The run laid on the ground: a point at each end and wherever the ground
+   * bends in between, so the boards or stones follow the slope. Lengths and
+   * labels stay plan measurements.
+   */
+  rail: RailPoint[];
 }
 
 /** What to draw for one fence. */
@@ -113,8 +142,10 @@ export interface FenceView {
   points: Vec2[];
   closed: boolean;
   segments: FenceSegmentView[];
-  /** Where the posts stand (2D; the scene stands them on the ground). */
+  /** Where the posts stand (2D). */
   posts: Vec2[];
+  /** The same posts, each with the ground height at its foot and the top of the post: vertical, never leaning with the slope. */
+  standingPosts: StandingPost[];
   /** Feet along the whole fence. */
   length: number;
   /** e.g. `Board fence · 640'` */
@@ -127,9 +158,22 @@ export interface FencePointMove {
   to: Vec2;
 }
 
-export function fenceView(fence: Fence): FenceView {
+/** Each fence's view, kept until the fence or the terrain changes. */
+const viewed = new WeakMap<Fence, { terrain: Terrain; view: FenceView }>();
+
+/** One fence as drawn, standing on the terrain. */
+export function fenceView(fence: Fence, terrain: Terrain): FenceView {
+  const cached = viewed.get(fence);
+  if (cached && cached.terrain === terrain) return cached.view;
+  const view = buildFenceView(fence, terrain);
+  viewed.set(fence, { terrain, view });
+  return view;
+}
+
+function buildFenceView(fence: Fence, terrain: Terrain): FenceView {
   const style = FENCE_STYLES[fence.style];
   const length = fenceLength(fence);
+  const posts = fencePosts(fence);
   return {
     fenceId: fence.id,
     style: fence.style,
@@ -137,17 +181,25 @@ export function fenceView(fence: Fence): FenceView {
     height: fence.height,
     points: fence.points,
     closed: fence.closed,
-    segments: fenceSegments(fence).map((segment) => ({ ...segment, label: formatLength(segment.length) })),
-    posts: fencePosts(fence),
+    segments: fenceSegments(fence).map((segment) => ({
+      ...segment,
+      label: formatLength(segment.length),
+      rail: groundProfile(terrain, segment.from, segment.to).map(({ at, distance, ground }) => ({ at, distance, base: ground, top: ground + fence.height })),
+    })),
+    posts,
+    standingPosts: posts.map((at) => {
+      const base = terrainHeight(terrain, at);
+      return { at, base, top: base + fence.height };
+    }),
     length,
     label: `${style.name} · ${formatLength(length)}`,
   };
 }
 
-/** The fences to draw, with a point being dragged shown where it is now. */
+/** The fences to draw, standing on the yard's terrain, with a point being dragged shown where it is now. */
 export function fenceViews(yard: Yard, moving?: FencePointMove | null): FenceView[] {
   const shown = moving ? moveFencePoint(yard, moving.at, moving.to) : yard;
-  return shown.fences.map(fenceView);
+  return shown.fences.map((fence) => fenceView(fence, yard.terrain));
 }
 
 /** A fence being clicked out point by point: the points placed so far, and where the next would go. */

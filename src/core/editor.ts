@@ -133,6 +133,7 @@ import {
   type FenceToolPreview,
   type FenceView,
 } from './fences';
+import { drapePolygon, groundProfile, type DrapedMesh, type GroundSample } from './draping';
 import {
   addSurface,
   DEFAULT_PATH_WIDTH,
@@ -521,6 +522,7 @@ export interface WallToolPreview {
 
 /** The rectangle being dragged out with the Surface tool. */
 export type { SurfaceToolPreview, SurfaceView };
+export type { DrapedMesh, GroundSample };
 export type { DeckToolPreview, DeckView };
 
 /** Every change to the project goes through a command. */
@@ -799,6 +801,13 @@ export interface Queries {
    * whether or not the yard is shown.
    */
   groundHeight(point: Vec2): number;
+  /**
+   * A polygon (counterclockwise) laid on the terrain as it is now, with a
+   * stroke in progress: for drawing previews on the ground.
+   */
+  drape(outline: Vec2[]): DrapedMesh;
+  /** The ground under a straight run, for drawing previews on the ground. See `groundProfile`. */
+  groundProfile(from: Vec2, to: Vec2): GroundSample[];
   /**
    * The sculpted ground as a mesh to draw, without the triangles inside the
    * house's footprint, or null while the ground is flat. The same object
@@ -1079,6 +1088,20 @@ export function createEditor(options: EditorOptions = {}): Editor {
     return plan;
   };
 
+  /**
+   * The active plan's yard with the terrain as it is right now, including a
+   * brush stroke still in progress: what everything in the yard stands on.
+   * The same object comes back until the yard or the terrain changes.
+   */
+  let drapedYard: { yard: Yard; terrain: Terrain; result: Yard } | null = null;
+  const yardOnTerrain = (): Yard => {
+    const yard = activePlan().yard;
+    const terrain = stroke?.state.terrain ?? yard.terrain;
+    if (terrain === yard.terrain) return yard;
+    if (!drapedYard || drapedYard.yard !== yard || drapedYard.terrain !== terrain) drapedYard = { yard, terrain, result: { ...yard, terrain } };
+    return drapedYard.result;
+  };
+
   const levelById = (levelId: Id | undefined): Level => {
     if (levelId === undefined) return query.currentLevel();
     const level = activePlan().levels.find((l) => l.id === levelId);
@@ -1162,12 +1185,14 @@ export function createEditor(options: EditorOptions = {}): Editor {
     surfaceKind: () => surfaceKind,
     pathWidth: () => pathWidth,
     yardShown: () => query.groundShown(),
-    surfaces: () => (query.yardShown() ? surfaceViews(activePlan().yard, movingSurface) : []),
-    fences: () => (query.yardShown() ? fenceViews(activePlan().yard, movingFencePoint) : []),
+    surfaces: () => (query.yardShown() ? surfaceViews(yardOnTerrain(), movingSurface) : []),
+    fences: () => (query.yardShown() ? fenceViews(yardOnTerrain(), movingFencePoint) : []),
     fenceToolPreview: () => (activeTool === 'fence' && fenceDraft ? fencePreview(fenceDraft) : null),
     pickedFenceStyle: () => fenceStyle,
     isDraggingFence: () => movingFencePoint !== null,
-    groundHeight: (point) => terrainHeight(stroke?.state.terrain ?? activePlan().yard.terrain, point),
+    groundHeight: (point) => terrainHeight(yardOnTerrain().terrain, point),
+    drape: (outline) => drapePolygon(outline, yardOnTerrain().terrain),
+    groundProfile: (from, to) => groundProfile(yardOnTerrain().terrain, from, to),
     terrainMesh: () => {
       const plan = activePlan();
       const terrain = stroke?.state.terrain ?? plan.yard.terrain;
@@ -1182,7 +1207,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
       brushHover && activeTool === 'terrain' && query.yardShown()
         ? { center: brushHover, radius: brushSize / 2, brush: terrainBrush }
         : null,
-    yardItems: () => (query.yardShown() ? yardItemViews(activePlan().yard, movingYardItem) : []),
+    yardItems: () => (query.yardShown() ? yardItemViews(yardOnTerrain(), movingYardItem) : []),
     selection: () =>
       state.selection
         ? selectionView(query.currentLevel(), state.selection, riseOf(query.currentLevel().id), activePlan().yard)
