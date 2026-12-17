@@ -175,6 +175,10 @@ export function setJustThisWall(on: boolean): void {
   editor.setJustThisWall(on);
 }
 
+export function setSatelliteShown(on: boolean): void {
+  editor.setSatelliteShown(on);
+}
+
 /** An object URL for an image in the store, or null while it loads. */
 export function useImageUrl(imageId: Id | null): string | null {
   const [url, setUrl] = useState<string | null>(null);
