@@ -12,7 +12,7 @@ import {
 } from '../core/cabinetLooks';
 import { CABINET_COLORS, COUNTERTOPS, SURFACES } from '../core/swatches';
 import { formatLength } from '../core/units';
-import { cancelSize, shortcutBlocked, commitSize, dispatch, rotate, selectTool, typeSize, useEditorQuery } from '../store';
+import { cancelSize, pressEnter, pressEscape, shortcutBlocked, commitSize, dispatch, rotate, typeSize, useEditorQuery } from '../store';
 
 const deleteSelection = () => dispatch({ type: 'deleteSelection' });
 
@@ -41,8 +41,11 @@ export function SidePanel() {
         e.preventDefault();
         rotate(e.shiftKey ? FINE_ROTATE_STEP : ROTATE_STEP);
       } else if (e.key === 'Escape') {
-        // Puts down an item picked from the catalog without placing it.
-        selectTool('select');
+        // Drops a shape being drawn, or puts down an item picked from the catalog without placing it.
+        pressEscape();
+      } else if (e.key === 'Enter') {
+        // Closes a shape being drawn.
+        if (pressEnter()) e.preventDefault();
       }
     };
     window.addEventListener('keydown', onKeyDown);
