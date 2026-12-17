@@ -146,6 +146,26 @@ export function selectDeck(deckId: string, rectId: string): SessionStep[] {
   return [{ selectTool: 'select' }, click({ kind: 'deck', deckId, rectId })];
 }
 
+/** Clicking one outline edge (its railing) of a deck with the Select tool. */
+export function selectDeckEdge(deckId: string, edgeId: string): SessionStep[] {
+  return [{ selectTool: 'select' }, click({ kind: 'deckEdge', deckId, edgeId })];
+}
+
+/** Selecting a deck edge and switching its railing on or off, as the side panel's button does. */
+export function setEdgeRailing(deckId: string, edgeId: string, on: boolean): SessionStep[] {
+  return [...selectDeckEdge(deckId, edgeId), { command: { type: 'setDeckEdgeRailing', deckId, edgeId, on } }];
+}
+
+/** Picking a swatch under Floors and clicking one rectangle of a deck with the Floors tool. */
+export function paintDeck(swatch: string, deckId: string, rectId: string): SessionStep[] {
+  return [{ pickSwatch: swatch }, click({ kind: 'deck', deckId, rectId })];
+}
+
+/** Picking a swatch under Floors and clicking a deck's railing (one of its edges) with the Floors tool. */
+export function paintRailing(swatch: string, deckId: string, edgeId: string): SessionStep[] {
+  return [{ pickSwatch: swatch }, click({ kind: 'deckEdge', deckId, edgeId })];
+}
+
 /** Grabbing a deck rectangle at `from` with the Select tool and dropping it with the pointer at `to`: the whole deck slides. */
 export function dragDeck(deckId: string, rectId: string, from: Vec2, to: Vec2): SessionStep[] {
   return [

@@ -399,7 +399,37 @@ export const SURFACES: SwatchSet = {
   ],
 };
 
-export const SWATCH_SETS: readonly SwatchSet[] = [PAINT, FLOORS, SIDING, COUNTERTOPS, CABINET_COLORS, BACKSPLASHES, SURFACES];
+const decking = (slug: string, name: string, color: string, roughness: number): Swatch => ({
+  id: `decking.${slug}`,
+  name,
+  color,
+  roughness,
+});
+
+/**
+ * Decking (ADR-0001): offered under Floors in Decorate, but only for decks.
+ * Floor swatches don't apply to decks and decking doesn't apply to rooms. A
+ * deck's railing takes the same swatches. Plain colors for now.
+ */
+export const DECKING: SwatchSet = {
+  id: 'decking',
+  name: 'Decking',
+  groups: [
+    {
+      name: 'Wood',
+      swatches: [decking('cedar', 'Cedar', '#a8794f', 0.9), decking('pressure-treated', 'Pressure-treated', '#9c9467', 0.9)],
+    },
+    {
+      name: 'Composite',
+      swatches: [decking('gray-composite', 'Gray composite', '#8a8987', 0.8), decking('brown-composite', 'Brown composite', '#6a4c39', 0.8)],
+    },
+  ],
+};
+
+export const SWATCH_SETS: readonly SwatchSet[] = [PAINT, FLOORS, SIDING, COUNTERTOPS, CABINET_COLORS, BACKSPLASHES, SURFACES, DECKING];
+
+/** Decks that were never given decking show this: cedar. */
+export const DEFAULT_DECKING: SwatchId = 'decking.cedar';
 
 /** The material the Surface tool starts out with. */
 export const DEFAULT_SURFACE: SwatchId = 'surface.gravel';
