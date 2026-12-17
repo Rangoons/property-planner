@@ -81,7 +81,9 @@ class WallGraph {
   }
 
   /** Splits a wall at a point strictly inside it. The first piece keeps the wall's id. */
-  splitWall(wall: Wall, point: Vec2): void {
+  splitWall(wallId: Id, point: Vec2): void {
+    const wall = this.walls.find((w) => w.id === wallId);
+    if (!wall) throw new Error(`Wall ${wallId} not found`);
     const corner = this.cornerAt(point);
     const first: Wall = { ...wall, end: corner };
     const second: Wall = { ...wall, id: this.newId(), start: corner, left: { ...wall.left }, right: { ...wall.right } };
@@ -129,10 +131,15 @@ class WallGraph {
     for (const wall of [...this.walls]) {
       const c = this.position(wall.start);
       const d = this.position(wall.end);
+      const inside: Vec2[] = [];
       for (const point of meetingPoints(a, b, c, d)) {
         stops.push(point);
-        if (!samePoint(point, c) && !samePoint(point, d)) this.splitWall(wall, point);
+        if (!samePoint(point, c) && !samePoint(point, d) && !inside.some((q) => samePoint(q, point))) inside.push(point);
       }
+      // Split from the far end back, so the wall keeps its id on the piece
+      // that still holds the remaining split points.
+      inside.sort((x, y) => (paramOnSegment(y, c, d) ?? 0) - (paramOnSegment(x, c, d) ?? 0));
+      for (const point of inside) this.splitWall(wall.id, point);
     }
     // Existing corners lying on the new segment, such as ends of split walls.
     for (const corner of this.corners) {
