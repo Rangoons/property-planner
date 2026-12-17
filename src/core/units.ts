@@ -57,3 +57,8 @@ export function formatLength(feet: number): string {
 export function formatArea(squareFeet: number): string {
   return `${Math.round(squareFeet).toLocaleString('en-US')} sq ft`;
 }
+
+/** Formats a total length in whole feet with thousands separators: `1,240 ft`. */
+export function formatTotalLength(feet: number): string {
+  return `${Math.round(feet).toLocaleString('en-US')} ft`;
+}

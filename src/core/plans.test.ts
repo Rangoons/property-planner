@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Queries } from './editor';
-import { drawRoom, playSession, type SessionStep } from './testing/session';
+import { drawFence, drawRoom, drawShape, drawSurface, playSession, type SessionStep } from './testing/session';
 
 const p = (x: number, y: number) => ({ x, y });
 const today = () => playSession([]).activePlan().id;
@@ -270,5 +270,124 @@ describe('the area summary', () => {
     expect(query.areaSummary(today()).levels[0]?.difference).toBeNull();
     expect(query.areaSummary('nope').levels[0]?.difference).toBeNull();
     expect(query.areaSummary().levels[0]?.differenceText).toBeNull();
+  });
+});
+
+describe('the area summary for the yard', () => {
+  const yardLines = (query: Queries, compareWith?: string) =>
+    query.areaSummary(compareWith).yard.map((line) => [line.name, line.text, line.differenceText]);
+  // A closed 100 × 50 ft loop is 300 ft of fence.
+  const pasture = drawFence([p(0, 0), p(100, 0), p(100, 50), p(0, 50)], { style: 'board', end: 'close' });
+
+  it('has no yard lines for an empty yard', () => {
+    expect(playSession([]).areaSummary().yard).toEqual([]);
+  });
+
+  it('totals fence length by style', () => {
+    const query = playSession([...pasture]);
+
+    expect(yardLines(query)).toEqual([['Board fence', '300 ft', null]]);
+  });
+
+  it('adds up every fence of a style and keeps the styles apart', () => {
+    const query = playSession([
+      ...pasture,
+      ...drawFence([p(0, 60), p(40, 60)], { style: 'board' }),
+      ...drawFence([p(0, 80), p(25, 80)], { style: 'stone' }),
+    ]);
+
+    expect(yardLines(query)).toEqual([
+      ['Board fence', '340 ft', null],
+      ['Dry-stacked stone wall', '25 ft', null],
+    ]);
+  });
+
+  it('totals surface area by material, adding each surface and not subtracting overlaps', () => {
+    const query = playSession([
+      ...drawSurface(p(0, 0), p(40, 50), 'surface.gravel'),
+      ...drawSurface(p(30, 0), p(40, 10), 'surface.gravel'),
+      ...drawShape([p(50, 0), p(60, 0), p(60, 10)], { material: 'surface.lawn' }),
+    ]);
+
+    expect(yardLines(query)).toEqual([
+      ['Gravel', '2,100 sq ft', null],
+      ['Lawn', '50 sq ft', null],
+    ]);
+  });
+
+  it('lists fences before surfaces, below the level rows', () => {
+    const query = playSession([...drawSurface(p(0, 0), p(10, 10), 'surface.gravel'), ...pasture]);
+
+    expect(query.areaSummary().levels).toHaveLength(1);
+    expect(query.areaSummary().yard.map((line) => line.kind)).toEqual(['fence', 'surface']);
+  });
+
+  it('shows the difference from a chosen plan', () => {
+    const query = playSession([
+      ...pasture,
+      ...drawSurface(p(0, 0), p(10, 10), 'surface.gravel'),
+      duplicate(),
+      ...drawFence([p(0, 60), p(40, 60)], { style: 'board' }),
+      ...drawSurface(p(20, 0), p(30, 10), 'surface.gravel'),
+    ]);
+
+    expect(yardLines(query, today())).toEqual([
+      ['Board fence', '340 ft', '+40 ft vs Today'],
+      ['Gravel', '200 sq ft', '+100 sq ft vs Today'],
+    ]);
+  });
+
+  it('shows a smaller yard as a negative difference, and an equal one as the same', () => {
+    const query = playSession([...pasture, ...drawSurface(p(0, 0), p(10, 10), 'surface.gravel'), duplicate()]);
+    expect(yardLines(query, today())).toEqual([
+      ['Board fence', '300 ft', 'Same as Today'],
+      ['Gravel', '100 sq ft', 'Same as Today'],
+    ]);
+
+    const copyId = query.activePlan().id;
+    const smaller = playSession([
+      ...pasture,
+      ...drawSurface(p(0, 0), p(10, 10), 'surface.gravel'),
+      duplicate(),
+      { command: { type: 'switchPlan', planId: today() } },
+      ...drawFence([p(0, 60), p(40, 60)], { style: 'board' }),
+    ]);
+    expect(smaller.areaSummary(copyId).yard[0]?.differenceText).toBe('+40 ft vs Today copy');
+  });
+
+  it('lists a style or material only one of the plans has, as zero in the plan without it', () => {
+    const steps: SessionStep[] = [
+      ...pasture,
+      duplicate(),
+      ...drawFence([p(0, 80), p(25, 80)], { style: 'stone' }),
+      ...drawSurface(p(20, 0), p(25, 10), 'surface.lawn'),
+    ];
+    const copy = playSession(steps);
+    expect(yardLines(copy, today())).toEqual([
+      ['Board fence', '300 ft', 'Same as Today'],
+      ['Dry-stacked stone wall', '25 ft', '+25 ft vs Today'],
+      ['Lawn', '50 sq ft', '+50 sq ft vs Today'],
+    ]);
+
+    const copyId = copy.activePlan().id;
+    const original = playSession([...steps, { command: { type: 'switchPlan', planId: today() } }]);
+    expect(yardLines(original, copyId)).toEqual([
+      ['Board fence', '300 ft', 'Same as Today copy'],
+      ['Dry-stacked stone wall', '0 ft', '-25 ft vs Today copy'],
+      ['Lawn', '0 sq ft', '-50 sq ft vs Today copy'],
+    ]);
+  });
+
+  it('leaves out styles and materials neither plan uses', () => {
+    const query = playSession([...pasture, duplicate()]);
+
+    expect(query.areaSummary(today()).yard.map((line) => line.name)).toEqual(['Board fence']);
+  });
+
+  it('has no difference when compared with itself or with no plan', () => {
+    const query = playSession([...pasture]);
+
+    expect(query.areaSummary(today()).yard[0]?.difference).toBeNull();
+    expect(query.areaSummary('nope').yard[0]?.differenceText).toBeNull();
   });
 });

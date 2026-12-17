@@ -742,6 +742,11 @@ button.primary {
   font-variant-numeric: tabular-nums;
 }
 
+.area-summary .area-yard tr:first-child > * {
+  border-top: 1px solid #d5dadd;
+  padding-top: 4px;
+}
+
 .area-summary .area-difference {
   color: #2e6b4a;
 }
