@@ -4,7 +4,7 @@ export type Id = string;
 export type Vec2 = { x: number; y: number };
 export type SwatchId = string;
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 export interface Project {
   schemaVersion: number;
@@ -130,6 +130,12 @@ export interface Level {
   rooms: Room[];
   openings: Opening[];
   items: Item[];
+  /**
+   * The level's decks (ADR-0001): part of the house, drawn at this level's
+   * floor height and held up by posts down to the terrain. Touching
+   * rectangles are always kept together in one deck (see decks.ts).
+   */
+  decks: Deck[];
   roof?: RoofSettings;
   /**
    * The level's kitchen-wide cabinet look (see cabinetLooks.ts): door
@@ -137,6 +143,28 @@ export interface Level {
    * Unset choices use the defaults.
    */
   kitchen?: KitchenLook;
+}
+
+/**
+ * A deck: one or more rectangles that touch, which together make one outline.
+ * Decks are stored already joined: adding, moving or resizing a rectangle
+ * runs the joining again (`joinDecks`), so rectangles that touch are never
+ * in different decks. The deck keeps its id (and later, its decking and
+ * railing choices) when rectangles are added to it or taken away.
+ */
+export interface Deck {
+  id: Id;
+  /** In the order they were drawn. */
+  rects: DeckRect[];
+}
+
+/** One rectangle of a deck, on the plan, square to the grid: `x0 < x1` and `y0 < y1`. */
+export interface DeckRect {
+  id: Id;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
 }
 
 /** Kitchen-wide cabinet choices; each is the catalog id of a door style, cabinet color swatch, hardware style or finish. */
