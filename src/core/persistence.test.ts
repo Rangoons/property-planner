@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Queries } from './editor';
+import { SCHEMA_VERSION } from './model';
 import { AUTOSAVE_DELAY_MS, openEditor, startAutosave } from './persistence';
 import { createMemoryStorage, type ProjectStorage } from './storage';
 import { createManualClock, type ManualClock } from './testing/clock';
-import { drawRoom, play, sequentialIds, type SessionStep } from './testing/session';
+import { drawRoom, drawSurface, play, sequentialIds, type SessionStep } from './testing/session';
 
 const p = (x: number, y: number) => ({ x, y });
 const next: SessionStep = { command: { type: 'setupNext' } };
@@ -46,6 +47,7 @@ function snapshot(query: Queries) {
     groundImage: query.groundImage(),
     wallSolids: query.wallSolids(),
     roomLabels: query.roomLabels(),
+    surfaces: query.surfaces(),
   };
 }
 
@@ -207,6 +209,18 @@ describe('autosave', () => {
     expect(saves).toEqual([]);
   });
 
+  it('saves the yard, and an edit to it counts as a change', async () => {
+    const { storage, saves } = recordingStorage();
+    const { editor, clock } = await launch(storage);
+
+    play(editor, [{ command: { type: 'cancelSetup' } }, ...drawSurface(p(0, 0), p(40, 20), 'surface.lawn')]);
+    await clock.advance(AUTOSAVE_DELAY_MS);
+
+    expect(saves).toHaveLength(1);
+    const { editor: reloaded } = await openEditor(storage);
+    expect(reloaded.query.surfaces().map((s) => s.label)).toEqual(['Lawn · 800 sq ft']);
+  });
+
   it('saves a pending change at once when flushed', async () => {
     const { storage, saves } = recordingStorage();
     const { editor, autosave } = await launch(storage);
@@ -225,16 +239,16 @@ describe('restoring a project saved by an older version', () => {
     const first = await launch(storage);
     play(first.editor, [{ command: { type: 'cancelSetup' } }, ...drawRoom(p(0, 0), p(13, 10.5))]);
     await first.clock.advance(AUTOSAVE_DELAY_MS);
-    // Pretend the app has since moved on to version 2, which renamed every plan.
+    // Pretend the app has since moved on a version, which renamed every plan.
     const migrations = {
-      currentVersion: 2,
-      steps: { 1: (project: Record<string, unknown>) => ({ ...project, plans: (project.plans as { name: string }[]).map((plan) => ({ ...plan, name: `${plan.name} (v2)` })) }) },
+      currentVersion: SCHEMA_VERSION + 1,
+      steps: { [SCHEMA_VERSION]: (project: Record<string, unknown>) => ({ ...project, plans: (project.plans as { name: string }[]).map((plan) => ({ ...plan, name: `${plan.name} (v2)` })) }) },
     };
 
     const { editor, restored } = await openEditor(storage, { migrations });
 
     expect(restored).toBe(true);
-    expect(editor.query.project().schemaVersion).toBe(2);
+    expect(editor.query.project().schemaVersion).toBe(SCHEMA_VERSION + 1);
     expect(editor.query.activePlan().name).toBe('Today (v2)');
     expect(editor.query.roomLabels()).toHaveLength(1);
   });

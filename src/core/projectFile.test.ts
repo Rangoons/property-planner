@@ -3,7 +3,7 @@ import { createEditor, type Queries } from './editor';
 import type { Migrations } from './migrations';
 import { exportProjectFile, importProjectFile, ProjectFileError, readProjectFile, type ImageCodec } from './projectFile';
 import { createMemoryStorage } from './storage';
-import { drawRoom, play, sequentialIds, type SessionStep } from './testing/session';
+import { drawRoom, drawSurface, play, sequentialIds, type SessionStep } from './testing/session';
 
 const p = (x: number, y: number) => ({ x, y });
 const next: SessionStep = { command: { type: 'setupNext' } };
@@ -39,6 +39,7 @@ function snapshot(query: Queries) {
     groundImage: query.groundImage(),
     wallSolids: query.wallSolids(),
     roomLabels: query.roomLabels(),
+    surfaces: query.surfaces(),
   };
 }
 
@@ -65,6 +66,40 @@ describe('exporting and importing a project file', () => {
     const imageId = editor.query.groundImage()?.imageId;
     expect(imageId).toBe('img-1');
     expect(await storage.get(imageId!)).toBe('satellite pixels');
+  });
+});
+
+describe('the yard in a project file', () => {
+  it('survives export and import, in every plan', async () => {
+    const source = await builtProject();
+    play(source.editor, drawSurface(p(0, 20), p(40, 40), 'surface.garden-soil'));
+    play(source.editor, [
+      { command: { type: 'renameSurface', surfaceId: source.editor.query.surfaces()[0]!.surfaceId, name: 'Vegetable garden' } },
+      { command: { type: 'duplicatePlan', planId: source.editor.query.activePlan().id } },
+      ...drawSurface(p(50, 20), p(60, 30), 'surface.flagstone'),
+    ]);
+    const text = await exportProjectFile(source.editor, source.storage, codec, NOW);
+
+    const storage = createMemoryStorage<string>();
+    const editor = createEditor({ newId: sequentialIds() });
+    await importProjectFile(editor, storage, await readProjectFile(text, codec));
+
+    expect(snapshot(editor.query)).toEqual(snapshot(source.editor.query));
+    expect(editor.query.surfaces().map((s) => s.label)).toEqual(['Vegetable garden · 800 sq ft', 'Flagstone · 100 sq ft']);
+    play(editor, [{ command: { type: 'switchToNextPlan' } }]);
+    expect(editor.query.surfaces().map((s) => s.label)).toEqual(['Vegetable garden · 800 sq ft']);
+  });
+
+  it('opens empty from a file saved before the yard', async () => {
+    const { editor, storage } = await builtProject();
+    const file = JSON.parse(await exportProjectFile(editor, storage, codec, NOW));
+    file.project.schemaVersion = 1;
+    for (const plan of file.project.plans) delete plan.yard;
+
+    const { project } = await readProjectFile(JSON.stringify(file), codec);
+
+    expect(project.plans.map((plan) => plan.yard)).toEqual([{ surfaces: [] }]);
+    expect(project.plans[0]!.levels[0]!.rooms).toHaveLength(2);
   });
 });
 
@@ -137,12 +172,15 @@ describe('a bad file', () => {
 
 describe('migrations', () => {
   // A made-up history: version 1 had `title` instead of `name`, version 2
-  // added `name` but kept plans as a map, version 3 is today's shape.
+  // added `name` but kept plans as a map, version 3 is today's shape, with a yard on every plan.
   const migrations: Migrations = {
     currentVersion: 3,
     steps: {
       1: ({ title, ...rest }) => ({ ...rest, name: title }),
-      2: (project) => ({ ...project, plans: Object.values(project.plans as object) }),
+      2: (project) => ({
+        ...project,
+        plans: Object.values(project.plans as object).map((plan) => ({ ...plan, yard: { surfaces: [] } })),
+      }),
     },
   };
 

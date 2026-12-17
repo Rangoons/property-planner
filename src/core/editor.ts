@@ -1,6 +1,6 @@
 import { nanoid } from 'nanoid';
-import type { Id, Item, Level, Plan, Project, SwatchId, Vec2, WallFace, WallSide } from './model';
-import { swatchSetOf } from './swatches';
+import type { Id, Item, Level, Plan, Project, Surface, SurfaceGeometry, SwatchId, Vec2, WallFace, WallSide, Yard } from './model';
+import { DEFAULT_SURFACE, swatchSetOf } from './swatches';
 import { DEFAULT_WALL_THICKNESS, newProject, type IdGenerator } from './project';
 import {
   chooseImage,
@@ -98,6 +98,22 @@ import {
   type WallMove,
   type WallSolid,
 } from './walls';
+import {
+  addSurface,
+  hasSurface,
+  moveSurface,
+  rectangleOutline,
+  removeSurface,
+  renameSurface,
+  sendSurfaceToBack,
+  setSurfaceMaterial,
+  snapOutdoor,
+  surfacePreview,
+  surfaceViews,
+  type SurfaceMove,
+  type SurfaceToolPreview,
+  type SurfaceView,
+} from './yard';
 
 export { MIN_WALL_LENGTH };
 
@@ -110,6 +126,8 @@ export type HitTarget =
   | { kind: 'room'; roomId: Id }
   | { kind: 'item'; itemId: Id }
   | { kind: 'opening'; openingId: Id }
+  /** A surface in the yard. Only the Yard tab can select it. */
+  | { kind: 'surface'; surfaceId: Id }
   | { kind: 'ground' };
 
 /** A pointer action from the shell, already turned into plan coordinates (feet). */
@@ -127,12 +145,16 @@ export type ToolEvent =
    */
   | { type: 'click'; target: HitTarget; modifier?: boolean };
 
-/** What is selected: a wall, room, item or opening on the current level. */
+/**
+ * What is selected: a wall, room, item or opening on the current level, or
+ * a surface of the active plan's yard (selectable only in the Yard tab).
+ */
 export type Selection =
   | { kind: 'wall'; id: Id }
   | { kind: 'room'; id: Id }
   | { kind: 'item'; id: Id }
-  | { kind: 'opening'; id: Id };
+  | { kind: 'opening'; id: Id }
+  | { kind: 'surface'; id: Id };
 
 /** What the side panel shows for the selection. */
 export type SelectionView =
@@ -174,6 +196,20 @@ export type SelectionView =
       sillHeight: string | null;
       canFlip: boolean;
       flip: boolean;
+    }
+  /**
+   * A yard surface. `name` is the name the user gave it, '' when it has none;
+   * `label` is what the 3D view shows, e.g. "Gravel · 2,140 sq ft".
+   */
+  | {
+      kind: 'surface';
+      id: Id;
+      name: string;
+      material: SwatchId;
+      materialName: string;
+      /** e.g. `2,140 sq ft` */
+      area: string;
+      label: string;
     };
 
 
@@ -237,31 +273,49 @@ export const SIZE_DOES_NOT_FIT = `That size doesn't fit here`;
  * The tools in the bottom panel. `select` is the default. `paint`, `floor`
  * and `siding` apply the picked swatch to what is clicked.
  */
-export type ToolName = 'select' | 'room' | 'wall' | 'paint' | 'floor' | 'siding' | 'backsplash';
+export type ToolName = 'select' | 'room' | 'wall' | 'paint' | 'floor' | 'siding' | 'backsplash' | 'surface';
 
-/** The tools that apply a swatch, named after the swatch set they use. */
-const SWATCH_TOOLS = { paint: 'paint', floor: 'floor', siding: 'siding', backsplash: 'backsplash' } as const satisfies Record<string, ToolName>;
+/**
+ * The tools that use a swatch, named after the swatch set they use. All
+ * but `surface` apply it to what is clicked; the Surface tool draws with it.
+ */
+const SWATCH_TOOLS = {
+  paint: 'paint',
+  floor: 'floor',
+  siding: 'siding',
+  backsplash: 'backsplash',
+  surface: 'surface',
+} as const satisfies Record<string, ToolName>;
 
 /**
  * The bottom panel's tabs. Each mode has its own tools and catalog: Build
- * draws the house (rooms, walls, stairs, doors, windows and openings) and
- * Decorate finishes and furnishes it.
+ * draws the house (rooms, walls, stairs, doors, windows and openings),
+ * Decorate finishes and furnishes it, and Yard works on everything outside:
+ * the plan's yard (ADR-0001). Yard things are selectable only in Yard.
  */
-export type Mode = 'build' | 'decorate';
+export type Mode = 'build' | 'decorate' | 'yard';
 
 /** The modes, in the order the tabs show them. */
-export const MODES: readonly Mode[] = ['build', 'decorate'];
+export const MODES: readonly Mode[] = ['build', 'decorate', 'yard'];
 
 /** The tools that belong to a mode; `select` belongs to every mode. */
 const MODE_TOOLS: Record<Mode, readonly ToolName[]> = {
   build: ['select', 'room', 'wall'],
   decorate: ['select', 'paint', 'floor', 'siding', 'backsplash'],
+  yard: ['select', 'surface'],
 };
 
 /** The mode a tool is chosen in, or null for `select`, which every mode has. */
 export function modeOfTool(tool: ToolName): Mode | null {
   if (tool === 'select') return null;
   return MODES.find((m) => MODE_TOOLS[m].includes(tool)) ?? null;
+}
+
+/** The mode a swatch is picked in, or null for an unknown swatch. Surface materials belong to Yard; every other swatch to Decorate. */
+export function modeOfSwatch(swatchId: SwatchId): Mode | null {
+  const set = swatchSetOf(swatchId);
+  if (!set) return null;
+  return set.id === 'surface' ? 'yard' : 'decorate';
 }
 
 /**
@@ -301,6 +355,9 @@ export interface WallToolPreview {
   /** e.g. `12' 6"` */
   label: string;
 }
+
+/** The rectangle being dragged out with the Surface tool. */
+export type { SurfaceToolPreview, SurfaceView };
 
 /** Every change to the project goes through a command. */
 export type Command =
@@ -391,6 +448,19 @@ export type Command =
   /** Changes an opening to another catalog type, at that type's default size. */
   | { type: 'restyleOpening'; openingId: Id; style: string }
   | { type: 'deleteOpening'; openingId: Id }
+  /**
+   * Adds a surface to the active plan's yard, on top of the others. Ignored
+   * for a material that isn't a surface material.
+   */
+  | { type: 'addSurface'; geometry: SurfaceGeometry; material: SwatchId; surfaceId?: Id }
+  /** Gives a surface a name; an empty name takes the name away. */
+  | { type: 'renameSurface'; surfaceId: Id; name: string }
+  | { type: 'setSurfaceMaterial'; surfaceId: Id; material: SwatchId }
+  /** Slides a surface by `by` feet. */
+  | { type: 'moveSurface'; surfaceId: Id; by: Vec2 }
+  /** Moves a surface under all the others. */
+  | { type: 'sendSurfaceToBack'; surfaceId: Id }
+  | { type: 'deleteSurface'; surfaceId: Id }
   /** Runs the property setup again, to replace or realign the image. */
   | { type: 'openSetup' }
   | { type: 'cancelSetup' }
@@ -476,7 +546,19 @@ export interface Queries {
   justThisWall(): boolean;
   roomToolPreview(): RoomToolPreview | null;
   wallToolPreview(): WallToolPreview | null;
-  /** The selected wall, room or item, or null when nothing is selected. */
+  /** The rectangle being dragged out with the Surface tool, or null. */
+  surfaceToolPreview(): SurfaceToolPreview | null;
+  /**
+   * Whether to draw the yard: like the ground, not while working below
+   * ground level. Yard things can be seen in every mode.
+   */
+  yardShown(): boolean;
+  /**
+   * The yard's surfaces to draw, from the back to the top, with one being
+   * dragged shown where it is now. Empty while the yard is hidden.
+   */
+  surfaces(): SurfaceView[];
+  /** The selected wall, room, item, opening or surface, or null when nothing is selected. */
   selection(): SelectionView | null;
   /** Boxes to draw for the walls of a level (the current level by default). */
   wallSolids(levelId?: Id): WallSolid[];
@@ -521,8 +603,10 @@ export interface Queries {
   openingPreview(): OpeningView | null;
   /** The catalog id of the door, window or opening picked to place, even while it is off any wall; null otherwise. */
   pickedOpening(): string | null;
-  /** Whether an item or opening is being dragged, so the pointer belongs to it rather than the camera. */
+  /** Whether an item, opening or surface is being dragged, so the pointer belongs to it rather than the camera. */
   isDraggingItem(): boolean;
+  /** Whether a surface is being dragged. It lies on the ground, so its drag is read there, not on the current level's floor. */
+  isDraggingSurface(): boolean;
   /**
    * Whether a door, window or opening is being placed or dragged, so the
    * pointer's point is best taken where it meets a wall, not the ground behind.
@@ -627,10 +711,12 @@ export function createEditor(options: EditorOptions = {}): Editor {
   let mode: Mode = 'build';
   let activeTool: ActiveTool = 'select';
   // The swatch each swatch tool applies; tool state, not part of the project.
-  let picked: Partial<Record<ActiveTool, SwatchId>> = {};
+  let picked: Partial<Record<ActiveTool, SwatchId>> = { surface: DEFAULT_SURFACE };
   let justThisWall = false;
   let satelliteShown = true;
   let drag: { from: Vec2; to: Vec2 } | null = null;
+  /** The surface being dragged, and how far it has been moved so far. */
+  let movingSurface: SurfaceMove | null = null;
   /**
    * The catalog item being placed: the turn the user gave it, where the
    * pointer is, and where it would land (null until the pointer is over the plan).
@@ -767,8 +853,13 @@ export function createEditor(options: EditorOptions = {}): Editor {
     satelliteShown: () => satelliteShown,
     roomToolPreview: () => (drag && activeTool === 'room' ? roomPreview(drag.from, drag.to) : null),
     wallToolPreview: () => (drag && activeTool === 'wall' ? wallPreview(drag.from, drag.to) : null),
+    surfaceToolPreview: () => (drag && activeTool === 'surface' ? surfacePreview(drag.from, drag.to) : null),
+    yardShown: () => query.groundShown(),
+    surfaces: () => (query.yardShown() ? surfaceViews(activePlan().yard, movingSurface) : []),
     selection: () =>
-      state.selection ? selectionView(query.currentLevel(), state.selection, riseOf(query.currentLevel().id)) : null,
+      state.selection
+        ? selectionView(query.currentLevel(), state.selection, riseOf(query.currentLevel().id), activePlan().yard)
+        : null,
     wallSolids: (levelId) => wallSolids(levelById(levelId)),
     roomLabels: (levelId) => roomLabels(levelById(levelId)),
     roomFloors: (levelId) => {
@@ -818,7 +909,8 @@ export function createEditor(options: EditorOptions = {}): Editor {
       if (!entry || !placingOpening?.spot) return null;
       return openingView(query.currentLevel(), newOpening(entry, placingOpening.spot, ''));
     },
-    isDraggingItem: () => moving !== null || movingOpening !== null,
+    isDraggingItem: () => moving !== null || movingOpening !== null || movingSurface !== null,
+    isDraggingSurface: () => movingSurface !== null,
     pickedOpening: () => placingOpening?.style ?? null,
     isMovingOpening: () => placingOpening !== null || movingOpening !== null,
     isDraggingWall: () => wallDrag !== null,
@@ -979,6 +1071,29 @@ export function createEditor(options: EditorOptions = {}): Editor {
     }
   };
 
+  /** Whether a click can select yard things: only in the Yard tab, and not below ground level. */
+  const yardSelectable = () => mode === 'yard' && query.yardShown();
+
+  /** Dragging a surface with the Select tool: it slides in grid steps, and lands where the pointer is released. */
+  const moveSurfaceEvent = (event: Exclude<ToolEvent, { type: 'click' }>) => {
+    if (event.type === 'pointerDown') {
+      const target = event.target;
+      if (target?.kind !== 'surface' || !yardSelectable() || !hasSurface(activePlan().yard, target.surfaceId)) return;
+      movingSurface = { surfaceId: target.surfaceId, from: event.point, by: { x: 0, y: 0 } };
+      commit({ ...state, selection: { kind: 'surface', id: target.surfaceId } });
+      return;
+    }
+    if (!movingSurface) return;
+    const by = snapOutdoor({ x: event.point.x - movingSurface.from.x, y: event.point.y - movingSurface.from.y });
+    if (event.type === 'pointerMove') {
+      movingSurface = { ...movingSurface, by };
+      return;
+    }
+    const { surfaceId } = movingSurface;
+    movingSurface = null;
+    run({ type: 'moveSurface', surfaceId, by });
+  };
+
   const toolEvent = (event: ToolEvent) => {
     // Only the click that ends the dropping press is swallowed; the next press clears it.
     const swallowClick = dropClickPending;
@@ -986,7 +1101,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     if (event.type === 'click') {
       if (swallowClick) return;
       if (activeTool === 'select') {
-        if (commit({ ...state, selection: selectionOf(event.target) })) notify();
+        if (commit({ ...state, selection: selectionOf(event.target, yardSelectable()) })) notify();
         return;
       }
       const target = event.target;
@@ -1027,8 +1142,8 @@ export function createEditor(options: EditorOptions = {}): Editor {
       }
       return;
     }
-    // The swatch tools act only on clicks.
-    if (activeTool in SWATCH_TOOLS) return;
+    // The swatch tools act only on clicks; the Surface tool also draws.
+    if (activeTool in SWATCH_TOOLS && activeTool !== 'surface') return;
     if (activeTool === 'place') {
       placeEvent(event);
       notify();
@@ -1042,15 +1157,21 @@ export function createEditor(options: EditorOptions = {}): Editor {
       } else if (movingOpening || (event.type === 'pointerDown' && event.target?.kind === 'opening')) {
         moveOpeningEvent(event);
         notify();
+      } else if (movingSurface || (event.type === 'pointerDown' && event.target?.kind === 'surface')) {
+        moveSurfaceEvent(event);
+        notify();
       } else {
         dragSelectedWall(event);
       }
       return;
     }
+    if (activeTool === 'surface' && !query.yardShown()) return;
     const point =
       activeTool === 'wall'
         ? snapWallPoint(query.currentLevel(), drag?.from ?? null, event.point)
-        : snapToGrid(event.point);
+        : activeTool === 'surface'
+          ? snapOutdoor(event.point)
+          : snapToGrid(event.point);
     switch (event.type) {
       case 'pointerDown':
         drag = { from: point, to: point };
@@ -1065,7 +1186,13 @@ export function createEditor(options: EditorOptions = {}): Editor {
         const { from } = drag;
         drag = null;
         const levelId = query.currentLevel().id;
-        run(activeTool === 'room' ? { type: 'addRoom', levelId, from, to: point } : { type: 'addWall', levelId, from, to: point });
+        if (activeTool === 'surface') {
+          const outline = rectangleOutline(from, point);
+          const material = picked.surface;
+          if (outline && material) run({ type: 'addSurface', geometry: { kind: 'shape', outline }, material });
+        } else {
+          run(activeTool === 'room' ? { type: 'addRoom', levelId, from, to: point } : { type: 'addWall', levelId, from, to: point });
+        }
         break;
       }
     }
@@ -1189,6 +1316,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     drag = null;
     moving = null;
     movingOpening = null;
+    movingSurface = null;
     notify();
   };
 
@@ -1204,6 +1332,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     moving = null;
     placingOpening = null;
     movingOpening = null;
+    movingSurface = null;
     wallDrag = null;
     sizeEdit = null;
     preview = null;
@@ -1220,6 +1349,8 @@ export function createEditor(options: EditorOptions = {}): Editor {
       // Choosing a tab always starts from Select, even the tab the user is already in.
       const changed = switchTool('select') || next !== mode;
       mode = next;
+      // A surface can't stay selected once the Yard tab is left.
+      if (next !== 'yard' && state.selection?.kind === 'surface') state = { ...state, selection: null };
       if (changed) notify();
     },
     selectTool(tool) {
@@ -1253,6 +1384,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
       drag = null;
       moving = null;
       movingOpening = null;
+      movingSurface = null;
       wallDrag = null;
       sizeEdit = null;
       preview = null;
@@ -1325,6 +1457,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
       placingOpening = null;
       moving = null;
       movingOpening = null;
+      movingSurface = null;
       sinkTarget = null;
       dropClickPending = false;
       sizeEdit = null;
@@ -1397,7 +1530,9 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
             ? { type: 'deleteRoom', roomId: selection.id }
             : selection.kind === 'opening'
               ? { type: 'deleteOpening', openingId: selection.id }
-              : { type: 'deleteItem', itemId: selection.id },
+              : selection.kind === 'surface'
+                ? { type: 'deleteSurface', surfaceId: selection.id }
+                : { type: 'deleteItem', itemId: selection.id },
         newId,
       );
       return next === state ? state : { ...next, selection: null };
@@ -1525,6 +1660,24 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
     }
     case 'deleteOpening':
       return withProject(editOpeningLevel(project, command.openingId, (level) => removeOpening(level, command.openingId)));
+    case 'addSurface': {
+      const { geometry, material } = command;
+      if (swatchSetOf(material)?.id !== 'surface' || geometry.outline.length < 3) return state;
+      const surface: Surface = { id: command.surfaceId ?? newId(), material, geometry };
+      return withProject(editYard(project, (yard) => addSurface(yard, surface)));
+    }
+    case 'renameSurface':
+      return withProject(editYard(project, (yard) => renameSurface(yard, command.surfaceId, command.name)));
+    case 'setSurfaceMaterial': {
+      if (swatchSetOf(command.material)?.id !== 'surface') return state;
+      return withProject(editYard(project, (yard) => setSurfaceMaterial(yard, command.surfaceId, command.material)));
+    }
+    case 'moveSurface':
+      return withProject(editYard(project, (yard) => moveSurface(yard, command.surfaceId, command.by)));
+    case 'sendSurfaceToBack':
+      return withProject(editYard(project, (yard) => sendSurfaceToBack(yard, command.surfaceId)));
+    case 'deleteSurface':
+      return withProject(editYard(project, (yard) => removeSurface(yard, command.surfaceId)));
     case 'duplicatePlan':
       return withProject(duplicatePlan(project, command.planId, newId));
     case 'deletePlan':
@@ -1714,7 +1867,8 @@ function resize(
   return moveWalls(level, side, east ? { x: change, y: 0 } : { x: 0, y: -change }, newId);
 }
 
-function selectionOf(target: HitTarget): Selection | null {
+/** What a click selects. A surface counts only where the yard can be selected, and is otherwise like the ground. */
+function selectionOf(target: HitTarget, yardSelectable: boolean): Selection | null {
   switch (target.kind) {
     case 'wall':
       return { kind: 'wall', id: target.wallId };
@@ -1724,13 +1878,28 @@ function selectionOf(target: HitTarget): Selection | null {
       return { kind: 'item', id: target.itemId };
     case 'opening':
       return { kind: 'opening', id: target.openingId };
+    case 'surface':
+      return yardSelectable ? { kind: 'surface', id: target.surfaceId } : null;
     case 'ground':
       return null;
   }
 }
 
 /** The selection as the side panel shows it, or null if it is no longer on the level. */
-function selectionView(level: Level, selection: Selection, rise: number): SelectionView | null {
+function selectionView(level: Level, selection: Selection, rise: number, yard: Yard): SelectionView | null {
+  if (selection.kind === 'surface') {
+    const view = surfaceViews(yard).find((v) => v.surfaceId === selection.id);
+    if (!view) return null;
+    return {
+      kind: 'surface',
+      id: view.surfaceId,
+      name: view.name,
+      material: view.material,
+      materialName: view.materialName,
+      area: formatArea(view.area),
+      label: view.label,
+    };
+  }
   if (selection.kind === 'wall') {
     const length = wallLength(level, selection.id);
     return length === null ? null : { kind: 'wall', id: selection.id, size: formatLength(length) };
@@ -1887,6 +2056,14 @@ function editPlan(project: Project, edit: (plan: Plan) => Plan): Project {
   const plan = activePlanOf(project);
   const next = edit(plan);
   return next === plan ? project : { ...project, plans: project.plans.map((p) => (p === plan ? next : p)) };
+}
+
+/** Changes the active plan's yard; returns the same project if the yard didn't change. */
+function editYard(project: Project, edit: (yard: Yard) => Yard): Project {
+  return editPlan(project, (plan) => {
+    const yard = edit(plan.yard);
+    return yard === plan.yard ? plan : { ...plan, yard };
+  });
 }
 
 /** The active plan's levels. Plan copies share ids, so item edits look only here. */
