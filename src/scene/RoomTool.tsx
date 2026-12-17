@@ -87,6 +87,27 @@ export function RoomToolPreview() {
   );
 }
 
+/** The rectangle and size label shown while dragging out a deck. */
+export function DeckToolPreview() {
+  const preview = useEditorQuery((q) => q.deckToolPreview());
+  if (!preview) return null;
+  const { from, to } = preview;
+  const center = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+  const width = Math.max(Math.abs(to.x - from.x), 0.05);
+  const length = Math.max(Math.abs(to.y - from.y), 0.05);
+  return (
+    <group>
+      <mesh position={toScene(center, 0.02)} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[width, length]} />
+        <meshBasicMaterial color="#b9824f" transparent opacity={0.45} depthWrite={false} />
+      </mesh>
+      <Html position={toScene(center, 0.5)} center className="size-label">
+        {preview.label}
+      </Html>
+    </group>
+  );
+}
+
 /** The wall and length label shown while dragging out a wall. */
 export function WallToolPreview() {
   const preview = useEditorQuery((q) => q.wallToolPreview());

@@ -107,6 +107,19 @@ export function SidePanel() {
         </>
       ) : selection.kind === 'opening' ? (
         <OpeningFields key={selection.id} opening={selection} />
+      ) : selection.kind === 'deck' ? (
+        <>
+          <h2>{selection.label}</h2>
+          <p className="side-panel-size">{selection.size}</p>
+          <SizeInput key={`${selection.rectId}-w`} field="deckWidth" label="Width" value={selection.width} />
+          <SizeInput key={`${selection.rectId}-l`} field="deckLength" label="Length" value={selection.length} />
+          <p className="side-panel-hint">Width grows the rectangle east and length grows it south. Drag a deck to slide the whole deck.</p>
+          {selection.rects > 1 && (
+            <button type="button" onClick={() => dispatch({ type: 'deleteDeck', deckId: selection.id })}>
+              Delete whole deck
+            </button>
+          )}
+        </>
       ) : selection.kind === 'surface' ? (
         <SurfaceFields key={selection.id} surface={selection} />
       ) : selection.kind === 'yardItem' ? (

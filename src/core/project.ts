@@ -20,6 +20,7 @@ export function newProject(newId: IdGenerator = nanoid): Project {
     rooms: [],
     openings: [],
     items: [],
+    decks: [],
   };
   const plan: Plan = {
     id: newId(),

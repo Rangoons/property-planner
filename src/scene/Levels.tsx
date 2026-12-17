@@ -2,6 +2,7 @@ import type { ShownLevel } from '../core/editor';
 import { useEditorQuery } from '../store';
 import { Backsplashes } from './Backsplashes';
 import { Countertops } from './Countertops';
+import { Decks } from './Decks';
 import { useFadeLowerLevels } from './levelFadeStore';
 import { Items } from './Items';
 import { Openings } from './Openings';
@@ -34,6 +35,7 @@ function LevelContents({ level, opacity }: { level: ShownLevel; opacity: number 
     <group position={[0, level.elevation, 0]}>
       <RoomFloors levelId={level.id} floorThickness={level.floorThickness} current={level.current} opacity={opacity} />
       <Walls levelId={level.id} current={level.current} opacity={opacity} />
+      <Decks levelId={level.id} elevation={level.elevation} current={level.current} opacity={opacity} />
       <Items levelId={level.id} elevation={level.elevation} current={level.current} opacity={opacity} />
       <Countertops levelId={level.id} current={level.current} opacity={opacity} />
       <Backsplashes levelId={level.id} current={level.current} opacity={opacity} />

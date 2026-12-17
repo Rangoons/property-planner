@@ -729,6 +729,11 @@ button.primary {
   font-variant-numeric: tabular-nums;
 }
 
+.area-summary .area-deck th {
+  padding-left: 12px;
+  white-space: nowrap;
+}
+
 .area-summary .area-difference {
   color: #2e6b4a;
 }

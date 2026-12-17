@@ -73,6 +73,7 @@ export function addLevel(plan: Plan, where: 'above' | 'below', newId: IdGenerato
     rooms: [],
     openings: [],
     items: [],
+    decks: [],
   };
   const levels = where === 'above' ? [...plan.levels, level] : [level, ...plan.levels];
   return { plan: { ...plan, levels }, levelId: level.id };

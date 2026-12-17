@@ -2,6 +2,7 @@
 // ids of its levels, walls and rooms, so the same level or room can be
 // matched across plans; edits only ever touch the active plan.
 
+import { deckArea } from './decks';
 import type { Id, Level, Plan, Project } from './model';
 import type { IdGenerator } from './project';
 import { roomLabels } from './rooms';
@@ -75,6 +76,25 @@ export interface LevelArea {
   difference: number | null;
   /** e.g. "+420 sq ft vs Today", or null when not comparing. */
   differenceText: string | null;
+  /**
+   * The level's decks, kept apart from the floor area above. Null when the
+   * level has none and neither has the same level of the compared plan.
+   */
+  deck: DeckArea | null;
+}
+
+/** A level's decks in the area summary, kept apart from its floor area. */
+export interface DeckArea {
+  /** Total area of the level's decks, in sq ft. */
+  area: number;
+  /** e.g. "320 sq ft" */
+  text: string;
+  /** e.g. "Deck · 320 sq ft" */
+  label: string;
+  /** Area minus the same level's deck area in the compared plan; null when not comparing. */
+  difference: number | null;
+  /** e.g. "+160 sq ft vs Today", or null when not comparing. */
+  differenceText: string | null;
 }
 
 export interface AreaSummary {
@@ -87,6 +107,21 @@ function differenceText(difference: number, otherName: string): string {
   const rounded = Math.round(difference);
   if (rounded === 0) return `Same as ${otherName}`;
   return `${rounded > 0 ? '+' : '-'}${formatArea(Math.abs(rounded))} vs ${otherName}`;
+}
+
+/** A level's deck line: its deck area against the same level of the compared plan (if any). */
+function deckLine(level: Level, otherLevel: Level | undefined, compareWith: Plan | undefined): DeckArea | null {
+  const area = deckArea(level);
+  const otherArea = otherLevel ? deckArea(otherLevel) : 0;
+  if (area === 0 && otherArea === 0) return null;
+  const difference = compareWith ? area - otherArea : null;
+  return {
+    area,
+    text: formatArea(area),
+    label: `Deck · ${formatArea(area)}`,
+    difference,
+    differenceText: difference === null || !compareWith ? null : differenceText(difference, compareWith.name),
+  };
 }
 
 /**
@@ -104,6 +139,7 @@ export function areaSummary(plan: Plan, other: Plan | undefined): AreaSummary {
         const otherLevel = compareWith.levels.find((l) => l.id === level.id);
         difference = area - (otherLevel ? levelArea(otherLevel) : 0);
       }
+      const deck = deckLine(level, compareWith?.levels.find((l) => l.id === level.id), compareWith);
       return {
         levelId: level.id,
         name: level.name,
@@ -111,6 +147,7 @@ export function areaSummary(plan: Plan, other: Plan | undefined): AreaSummary {
         text: formatArea(area),
         difference,
         differenceText: difference === null || !compareWith ? null : differenceText(difference, compareWith.name),
+        deck,
       };
     }),
   };

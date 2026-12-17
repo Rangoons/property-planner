@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import type { Id } from '../core/model';
 import { useEditorQuery } from '../store';
 
@@ -18,11 +18,20 @@ export function AreaSummary() {
       <table>
         <tbody>
           {levels.map((level) => (
-            <tr key={level.levelId}>
-              <th scope="row">{level.name}</th>
-              <td>{level.text}</td>
-              {level.differenceText && <td className="area-difference">{level.differenceText}</td>}
-            </tr>
+            <Fragment key={level.levelId}>
+              <tr>
+                <th scope="row">{level.name}</th>
+                <td>{level.text}</td>
+                {level.differenceText && <td className="area-difference">{level.differenceText}</td>}
+              </tr>
+              {level.deck && (
+                <tr className="area-deck">
+                  <th scope="row">{level.deck.label}</th>
+                  <td />
+                  {level.deck.differenceText && <td className="area-difference">{level.deck.differenceText}</td>}
+                </tr>
+              )}
+            </Fragment>
           ))}
         </tbody>
       </table>

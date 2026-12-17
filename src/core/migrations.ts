@@ -45,6 +45,16 @@ export const MIGRATIONS: Migrations = {
         ? project.plans.map((plan) => ({ ...plan, yard: isRecord(plan.yard) ? { ...plan.yard, terrain: flatTerrain() } : plan.yard }))
         : project.plans,
     }),
+    // Version 5 gave every level its decks: they start with none.
+    4: (project) => ({
+      ...project,
+      plans: Array.isArray(project.plans)
+        ? project.plans.map((plan) => ({
+            ...plan,
+            levels: Array.isArray(plan.levels) ? plan.levels.map((level: unknown) => (isRecord(level) ? { ...level, decks: [] } : level)) : plan.levels,
+          }))
+        : project.plans,
+    }),
   },
 };
 
@@ -117,7 +127,12 @@ function isLevel(level: unknown): boolean {
     isNumber(w.thickness) && isRecord(w.left) && isRecord(w.right);
   if (!isArrayOf(level.walls, isWall)) return false;
   const isRoom = (r: unknown) => isRecord(r) && isId(r.id) && typeof r.name === 'string' && isArrayOf(r.wallIds, isId);
-  return isArrayOf(level.rooms, isRoom) && Array.isArray(level.openings) && Array.isArray(level.items);
+  const isDeck = (d: unknown) =>
+    isRecord(d) &&
+    isId(d.id) &&
+    isArrayOf(d.rects, (r) => isRecord(r) && isId(r.id) && isNumber(r.x0) && isNumber(r.y0) && isNumber(r.x1) && isNumber(r.y1) && r.x0 < r.x1 && r.y0 < r.y1) &&
+    (d.rects as unknown[]).length > 0;
+  return isArrayOf(level.rooms, isRoom) && Array.isArray(level.openings) && Array.isArray(level.items) && isArrayOf(level.decks, isDeck);
 }
 
 function isYard(yard: unknown): boolean {
