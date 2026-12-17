@@ -164,7 +164,7 @@ export function currentElevation(): number {
 
 /** Whether a tool draws or places by dragging on the ground, rather than acting on clicks. */
 export function isDrawingTool(tool: ActiveTool): boolean {
-  return tool === 'room' || tool === 'wall' || tool === 'deck' || tool === 'surface' || tool === 'fence' || tool === 'terrain' || tool === 'place';
+  return tool === 'room' || tool === 'wall' || tool === 'deck' || tool === 'steps' || tool === 'surface' || tool === 'fence' || tool === 'terrain' || tool === 'place';
 }
 
 /** Whether a shape, path or fence is being clicked out point by point. */

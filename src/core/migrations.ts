@@ -138,7 +138,8 @@ function isLevel(level: unknown): boolean {
     isRecord(d) &&
     isId(d.id) &&
     isArrayOf(d.rects, (r) => isRecord(r) && isId(r.id) && isNumber(r.x0) && isNumber(r.y0) && isNumber(r.x1) && isNumber(r.y1) && r.x0 < r.x1 && r.y0 < r.y1) &&
-    (d.rects as unknown[]).length > 0;
+    (d.rects as unknown[]).length > 0 &&
+    (d.steps === undefined || isArrayOf(d.steps, (t) => isRecord(t) && isId(t.id) && isVec2(t.at) && isNumber(t.width) && t.width > 0));
   return isArrayOf(level.rooms, isRoom) && Array.isArray(level.openings) && Array.isArray(level.items) && isArrayOf(level.decks, isDeck);
 }
 
