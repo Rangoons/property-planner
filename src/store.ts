@@ -28,10 +28,14 @@ const useEditorStore = create<{ version: number }>(() => ({ version: 0 }));
 
 /**
  * Restores the saved project, or starts a new one on first run, and saves
- * every change from then on. Call once, before rendering.
+ * every change from then on. Call once, before rendering. Rejects with a
+ * ProjectFileError, saving nothing, when the saved project can't be read;
+ * call again to retry.
  */
 export async function startEditor(): Promise<void> {
   const opened = await openEditor(storage).catch((error: unknown) => {
+    // A saved project that can't be read is left alone, and reported to the user.
+    if (error instanceof ProjectFileError) throw error;
     // Without IndexedDB the app still works, but nothing is kept.
     console.error('Could not open saved data; changes will not be saved', error);
     storage = createMemoryStorage();
