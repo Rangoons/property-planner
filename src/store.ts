@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
-import type { ActiveTool, Command, Editor, Queries, SizeField, ToolEvent, ToolName } from './core/editor';
+import type { ActiveTool, Command, Editor, Mode, Queries, SizeField, ToolEvent, ToolName } from './core/editor';
 import type { Id, SwatchId } from './core/model';
 import { exportStatus, type ExportStatus } from './core/exportReminder';
 import { openEditor, startAutosave } from './core/persistence';
@@ -115,6 +115,10 @@ export function cancelSize(): void {
 /** Whether a left-button drag is moving a wall rather than the camera. */
 export function isDraggingWall(): boolean {
   return editor.query.isDraggingWall();
+}
+
+export function setMode(mode: Mode): void {
+  editor.setMode(mode);
 }
 
 export function selectTool(tool: ToolName): void {

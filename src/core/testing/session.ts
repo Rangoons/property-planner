@@ -2,7 +2,10 @@ import {
   createEditor,
   type Command,
   type Editor,
+  modeOfItem,
+  modeOfTool,
   type HitTarget,
+  type Mode,
   type Queries,
   type SizeField,
   type ToolEvent,
@@ -13,6 +16,8 @@ import type { Vec2 } from '../model';
 /** One thing the user does, in the order they do it. */
 export type SessionStep =
   | { tool: ToolEvent }
+  /** Clicking a tab in the bottom panel. */
+  | { mode: Mode }
   | { selectTool: ToolName }
   | { typed: string }
   | { pickSwatch: string }
@@ -35,6 +40,14 @@ export function sequentialIds() {
   return () => `id-${++n}`;
 }
 
+/**
+ * Opens the tab a tool or item is chosen in before choosing it, like a user
+ * clicking the tab first. Tests that need the wrong tab call the editor.
+ */
+function openTabFor(editor: Editor, mode: Mode | null): void {
+  if (mode && editor.query.mode() !== mode) editor.setMode(mode);
+}
+
 function playStep(editor: Editor, step: SessionStep): void {
   if (step === 'undo') editor.undo();
   else if (step === 'redo') editor.redo();
@@ -42,11 +55,21 @@ function playStep(editor: Editor, step: SessionStep): void {
   else if (step === 'escape') editor.cancelSize();
   else if ('size' in step) editor.typeSize(step.size, step.typed);
   else if ('tool' in step) editor.toolEvent(step.tool);
-  else if ('selectTool' in step) editor.selectTool(step.selectTool);
+  else if ('mode' in step) editor.setMode(step.mode);
+  else if ('selectTool' in step) {
+    openTabFor(editor, modeOfTool(step.selectTool));
+    editor.selectTool(step.selectTool);
+  }
   else if ('typed' in step) editor.typeValue(step.typed);
-  else if ('pickSwatch' in step) editor.pickSwatch(step.pickSwatch);
+  else if ('pickSwatch' in step) {
+    openTabFor(editor, 'decorate');
+    editor.pickSwatch(step.pickSwatch);
+  }
   else if ('justThisWall' in step) editor.setJustThisWall(step.justThisWall);
-  else if ('pickItem' in step) editor.pickItem(step.pickItem);
+  else if ('pickItem' in step) {
+    openTabFor(editor, modeOfItem(step.pickItem));
+    editor.pickItem(step.pickItem);
+  }
   else if ('rotate' in step) editor.rotate(step.rotate);
   else editor.dispatch(step.command);
 }
