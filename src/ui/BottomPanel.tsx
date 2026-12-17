@@ -72,6 +72,15 @@ const BUILD_TOOLS: { tool: ToolName; label: string; icon: ReactNode }[] = [
       </svg>
     ),
   },
+  {
+    tool: 'steps',
+    label: 'Steps',
+    icon: (
+      <svg viewBox="0 0 48 48" aria-hidden="true">
+        <path d="M6 40h12v-9h12v-9h12V8" fill="#c9985f" stroke="#55606a" strokeWidth="3" strokeLinejoin="round" />
+      </svg>
+    ),
+  },
 ];
 
 const MODE_NAMES: Record<Mode, string> = { build: 'Build', decorate: 'Decorate', yard: 'Yard' };

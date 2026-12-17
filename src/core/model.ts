@@ -183,6 +183,21 @@ export interface Deck {
    * is switched off. An id that no longer names an edge does nothing.
    */
   railingOff?: string[];
+  /** Steps down to the ground from the deck's edges, if it has any. */
+  steps?: DeckSteps[];
+}
+
+/**
+ * Steps from a deck down to the ground, on one of the deck's edges. Only
+ * where they stand is stored: how many steps there are comes from the
+ * deck's height over the ground where they land (see deckSteps.ts).
+ */
+export interface DeckSteps {
+  id: Id;
+  /** The middle of the steps' top, on the deck's edge. */
+  at: Vec2;
+  /** Feet, along the edge. */
+  width: number;
 }
 
 /** One rectangle of a deck, on the plan, square to the grid: `x0 < x1` and `y0 < y1`. */

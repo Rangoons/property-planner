@@ -1,6 +1,7 @@
 import type { ThreeEvent } from '@react-three/fiber';
 import { Plane, Vector3 } from 'three';
 import type { DeckEdge, DeckPost, DeckView } from '../core/decks';
+import { railingRuns, type DeckStepsView } from '../core/deckSteps';
 import type { Id } from '../core/model';
 import { toolEvent, useEditorQuery } from '../store';
 import { fromScene, sceneYaw, toScene } from './coords';
@@ -69,15 +70,26 @@ export function Decks({ levelId, elevation, current, opacity }: Props) {
           ))}
           {deck.edges
             .filter((edge) => edge.railing)
-            .map((edge) => (
+            .flatMap((edge) => runsOf(edge))
+            .map((run) => (
               <Railing
-                key={edge.id}
-                edge={edge}
+                key={`${run.id}@${run.from.x},${run.from.y}`}
+                edge={run}
                 height={deck.railingHeight}
-                color={selection?.kind === 'deckEdge' && selection.edgeId === edge.id ? SELECTED_TINT : colorOf(deck.railing)}
+                color={selection?.kind === 'deckEdge' && selection.edgeId === run.id ? SELECTED_TINT : colorOf(deck.railing)}
                 opacity={opacity}
               />
             ))}
+          {deck.steps.map((steps) => (
+            <Steps
+              key={steps.stepsId}
+              steps={steps}
+              elevation={elevation}
+              color={selection?.kind === 'deckSteps' && selection.id === steps.stepsId ? SELECTED_TINT : colorOf(deck.decking)}
+              selecting={selecting}
+              opacity={opacity}
+            />
+          ))}
           {(selecting || flooring) &&
             deck.edges
               .filter((edge) => !edge.againstWall && (selecting || edge.railing))
@@ -104,6 +116,51 @@ function Post({ post, elevation, opacity }: { post: DeckPost; elevation: number;
       <boxGeometry args={[POST_SIZE, post.height, POST_SIZE]} />
       <meshStandardMaterial color={POST} roughness={0.9} transparent={opacity < 1} opacity={opacity} />
     </mesh>
+  );
+}
+
+/** The stretches of an edge's railing, as edges of their own: the steps' gaps are left out. */
+function runsOf(edge: DeckEdge): DeckEdge[] {
+  const along = { x: (edge.to.x - edge.from.x) / edge.length, y: (edge.to.y - edge.from.y) / edge.length };
+  const at = (feet: number) => ({ x: edge.from.x + along.x * feet, y: edge.from.y + along.y * feet });
+  return railingRuns(edge).map((run) => ({ ...edge, from: at(run.from), to: at(run.to), length: run.to - run.from }));
+}
+
+/**
+ * Steps down from the deck edge: solid treads, each from its own height down
+ * to the ground where the steps land. The group's x axis runs away from the deck.
+ */
+function Steps({ steps, elevation, color, selecting, opacity }: { steps: DeckStepsView; elevation: number; color: string; selecting: boolean; opacity: number }) {
+  const angle = Math.atan2(steps.outward.y, steps.outward.x);
+  const treads = Array.from({ length: Math.max(steps.risers - 1, 0) }, (_, i) => i + 1);
+  const select = pickOnClick(() => ({ kind: 'deckSteps', deckId: steps.deckId, stepsId: steps.stepsId }));
+  const press = (e: ThreeEvent<PointerEvent>) => {
+    if (e.button !== 0 || e.altKey || e.shiftKey || e.metaKey || e.ctrlKey) return;
+    e.stopPropagation();
+    FLOOR.constant = -elevation;
+    const point = e.ray.intersectPlane(FLOOR, hit) ? fromScene(hit) : fromScene(e.point);
+    toolEvent({ type: 'pointerDown', point, target: { kind: 'deckSteps', deckId: steps.deckId, stepsId: steps.stepsId } });
+  };
+  return (
+    <group position={toScene(steps.center, DECK_LIFT)} rotation={[0, sceneYaw(angle), 0]}>
+      {treads.map((i) => {
+        const top = -i * steps.riserHeight;
+        const bottom = steps.landingHeight - steps.elevation;
+        return (
+          <mesh
+            key={i}
+            position={[(i - 0.5) * steps.treadDepth, (top + bottom) / 2, 0]}
+            castShadow
+            receiveShadow
+            onPointerDown={selecting ? press : undefined}
+            onClick={selecting ? select : undefined}
+          >
+            <boxGeometry args={[steps.treadDepth, top - bottom, steps.width]} />
+            <meshStandardMaterial color={color} roughness={0.9} transparent={opacity < 1} opacity={opacity} />
+          </mesh>
+        );
+      })}
+    </group>
   );
 }
 

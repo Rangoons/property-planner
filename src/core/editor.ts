@@ -1,5 +1,5 @@
 import { nanoid } from 'nanoid';
-import type { Deck, Fence, FenceOpeningStyle, FenceStyle, Id, Item, Level, Plan, Project, Surface, SurfaceGeometry, SwatchId, Terrain, Vec2, WallFace, WallSide, Yard } from './model';
+import type { Deck, DeckSteps, Fence, FenceOpeningStyle, FenceStyle, Id, Item, Level, Plan, Project, Surface, SurfaceGeometry, SwatchId, Terrain, Vec2, WallFace, WallSide, Yard } from './model';
 import { DEFAULT_SURFACE, swatchSetOf } from './swatches';
 import {
   addDeckRect,
@@ -12,6 +12,7 @@ import {
   removeDeckRect,
   resizeDeckRect,
   newDeckRect,
+  deckEdgesOf,
   setDecking,
   setEdgeRailing,
   setRailing,
@@ -19,6 +20,18 @@ import {
   type DeckToolPreview,
   type DeckView,
 } from './decks';
+import {
+  alongEdge,
+  crowds,
+  DEFAULT_STEPS_WIDTH,
+  edgeOfSteps,
+  fitOffset,
+  fitsStepsWidth,
+  keepOnEdge,
+  nearestEdge,
+  stepsAtOffset,
+  stepsOffset,
+} from './deckSteps';
 import { DEFAULT_WALL_THICKNESS, newProject, type IdGenerator } from './project';
 import {
   chooseImage,
@@ -222,6 +235,8 @@ export type HitTarget =
   | { kind: 'opening'; openingId: Id }
   /** One rectangle of a deck on the current level. */
   | { kind: 'deck'; deckId: Id; rectId: Id }
+  /** The steps down from a deck on the current level. */
+  | { kind: 'deckSteps'; deckId: Id; stepsId: Id }
   /** One outline edge of a deck on the current level (its railing, whether or not it has one), by `DeckEdge.id`. */
   | { kind: 'deckEdge'; deckId: Id; edgeId: string }
   /** A surface in the yard. Only the Yard tab can select it. */
@@ -263,6 +278,8 @@ export type Selection =
   | { kind: 'opening'; id: Id }
   /** A rectangle of a deck: `id` is the deck, `rectId` the rectangle that was picked. */
   | { kind: 'deck'; id: Id; rectId: Id }
+  /** The steps down from a deck: `id` is the steps'. */
+  | { kind: 'deckSteps'; id: Id }
   /** One outline edge of a deck: `id` is the deck, `edgeId` the `DeckEdge.id`. */
   | { kind: 'deckEdge'; id: Id; edgeId: string }
   | { kind: 'surface'; id: Id }
@@ -339,6 +356,12 @@ export type SelectionView =
    * `againstWall` edges have none and can't be given one.
    */
   | { kind: 'deckEdge'; id: Id; edgeId: string; length: string; railing: boolean; againstWall: boolean }
+  /**
+   * Steps down from a deck. `width` is how wide they are, e.g. `4'`; `steps`
+   * is how many there are, from the deck height over the ground where they
+   * land, with that `rise` and the `run` they take up on the ground.
+   */
+  | { kind: 'deckSteps'; id: Id; deckId: Id; width: string; steps: number; rise: string; run: string }
   /**
    * A yard surface. `name` is the name the user gave it, '' when it has none;
    * `label` is what the 3D view shows, e.g. "Gravel · 2,140 sq ft".
@@ -450,6 +473,8 @@ export type SizeField =
   /** A selected deck rectangle's sides: along x, and along y. */
   | 'deckWidth'
   | 'deckLength'
+  /** A selected deck's steps' width. */
+  | 'deckStepsWidth'
   | 'ceilingHeight';
 
 /** How a yard item size field changes the item: which size it sets, and the kind of item that has it. */
@@ -465,7 +490,7 @@ const isYardSizeField = (field: SizeField): field is keyof typeof YARD_SIZE_FIEL
 const SIZE_FIELD_KIND: Record<
   Exclude<
     SizeField,
-    'ceilingHeight' | 'stairWidth' | 'itemWidth' | 'deckWidth' | 'deckLength' | 'pathWidth' | 'fenceLength' | 'fenceHeight' | 'fenceOpeningWidth' | keyof typeof YARD_SIZE_FIELDS
+    'ceilingHeight' | 'stairWidth' | 'itemWidth' | 'deckWidth' | 'deckLength' | 'deckStepsWidth' | 'pathWidth' | 'fenceLength' | 'fenceHeight' | 'fenceOpeningWidth' | keyof typeof YARD_SIZE_FIELDS
   >,
   Selection['kind']
 > = {
@@ -494,7 +519,7 @@ export const SIZE_DOES_NOT_FIT = `That size doesn't fit here`;
  * The tools in the bottom panel. `select` is the default. `paint`, `floor`
  * and `siding` apply the picked swatch to what is clicked.
  */
-export type ToolName = 'select' | 'room' | 'wall' | 'deck' | 'paint' | 'floor' | 'siding' | 'backsplash' | 'surface' | 'fence' | 'terrain';
+export type ToolName = 'select' | 'room' | 'wall' | 'deck' | 'steps' | 'paint' | 'floor' | 'siding' | 'backsplash' | 'surface' | 'fence' | 'terrain';
 
 /**
  * The tools that use a swatch, named after the swatch set they use. All
@@ -523,7 +548,7 @@ export const MODES: readonly Mode[] = ['build', 'decorate', 'yard'];
 
 /** The tools that belong to a mode; `select` belongs to every mode. */
 const MODE_TOOLS: Record<Mode, readonly ToolName[]> = {
-  build: ['select', 'room', 'wall', 'deck'],
+  build: ['select', 'room', 'wall', 'deck', 'steps'],
   decorate: ['select', 'paint', 'floor', 'siding', 'backsplash'],
   yard: ['select', 'surface', 'fence', 'terrain'],
 };
@@ -635,6 +660,18 @@ export type Command =
   | { type: 'deleteDeck'; deckId: Id }
   /** Removes one rectangle of a deck; what is left stays, as two decks if it falls apart. */
   | { type: 'deleteDeckRect'; rectId: Id }
+  /**
+   * Steps down from a deck's edge (`edgeId` as in `DeckView.edges`), their
+   * middle `offset` feet along it, snapped to the 6" grid and kept on the
+   * edge. 4' wide unless `width` is given. Ignored on an edge against a house
+   * wall, where other steps already are, or that is too short for them.
+   */
+  | { type: 'addDeckSteps'; deckId: Id; edgeId: string; offset: number; width?: number; stepsId?: Id }
+  /** Slides steps along their edge to `offset` feet from its start. Ignored where other steps are. */
+  | { type: 'moveDeckSteps'; stepsId: Id; offset: number }
+  /** Sets steps' width, in feet, keeping their middle where it is as far as the edge allows. */
+  | { type: 'setDeckStepsWidth'; stepsId: Id; width: number }
+  | { type: 'deleteDeckSteps'; stepsId: Id }
   /** Gives a deck a decking swatch (`decking.*`). Ignored for any other swatch. */
   | { type: 'setDeckDecking'; deckId: Id; decking: SwatchId }
   /** Gives a deck's railing its own decking swatch, or `null` to match the deck again. */
@@ -1077,6 +1114,8 @@ export function createEditor(options: EditorOptions = {}): Editor {
   let drag: { from: Vec2; to: Vec2 } | null = null;
   /** The deck being dragged with the Select tool, and how far it has been moved so far. */
   let movingDeck: DeckMove | null = null;
+  /** The steps being dragged with the Select tool: where the pointer grabbed them along their edge, and where they are now. */
+  let movingSteps: { stepsId: Id; grab: number; offset: number } | null = null;
   /** The shape being clicked out corner by corner with the Surface tool. Not saved, not undoable until it is closed. */
   let shape: ShapeDraft | null = null;
   /** What the Surface tool draws, and the width of the paths it draws. `shape` holds the corners of either kind. */
@@ -1257,7 +1296,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     decks: (levelId) => {
       const level = levelById(levelId);
       const elevation = levelStack(activePlan()).find((l) => l.id === level.id)?.elevation ?? 0;
-      return deckViews(level, elevation, query.groundHeight, movingDeck);
+      return deckViews(level, elevation, query.groundHeight, movingDeck, movingSteps);
     },
     surfaceToolPreview: () => {
       if (activeTool !== 'surface') return null;
@@ -1305,7 +1344,9 @@ export function createEditor(options: EditorOptions = {}): Editor {
         : null,
     yardItems: () => (query.yardShown() ? yardItemViews(yardOnTerrain(), movingYardItem) : []),
     selection: () =>
-      state.selection
+      state.selection?.kind === 'deckSteps'
+        ? deckStepsSelection(query.decks(), state.selection.id)
+        : state.selection
         ? selectionView(query.currentLevel(), state.selection, riseOf(query.currentLevel().id), activePlan().yard)
         : null,
     wallSolids: (levelId) => wallSolids(levelById(levelId)),
@@ -1364,7 +1405,8 @@ export function createEditor(options: EditorOptions = {}): Editor {
       movingYardItem !== null ||
       movingFencePoint !== null ||
       movingGate !== null ||
-      movingDeck !== null,
+      movingDeck !== null ||
+      movingSteps !== null,
     isDraggingSurface: () => movingSurface !== null,
     isPlacingYardItem: () => placing !== null && isYardItem(placing.catalogId),
     isDraggingYardItem: () => movingYardItem !== null,
@@ -1617,7 +1659,63 @@ export function createEditor(options: EditorOptions = {}): Editor {
     }
     const { deckId } = movingDeck;
     movingDeck = null;
+    movingSteps = null;
     run({ type: 'moveDeck', deckId, by });
+  };
+
+  /** The steps of the current level with this id, the edge they stand on and how far along it. */
+  const stepsOnLevel = (stepsId: Id) => {
+    const level = query.currentLevel();
+    for (const deck of level.decks) {
+      const steps = deck.steps?.find((s) => s.id === stepsId);
+      const edge = steps && edgeOfSteps(deckEdgesOf(level, deck), steps);
+      if (steps && edge) return { deck, steps, edge, offset: stepsOffset(edge, steps)! };
+    }
+    return null;
+  };
+
+  /** Dragging a deck's steps with the Select tool: they slide along their edge in 6" steps, and land where the pointer is released. */
+  const moveStepsEvent = (event: Exclude<ToolEvent, { type: 'click' }>) => {
+    if (event.type === 'pointerDown') {
+      const target = event.target;
+      const found = target?.kind === 'deckSteps' ? stepsOnLevel(target.stepsId) : null;
+      if (!found) return;
+      movingSteps = { stepsId: found.steps.id, grab: alongEdge(found.edge, event.point) - found.offset, offset: found.offset };
+      commit({ ...state, selection: { kind: 'deckSteps', id: found.steps.id } });
+      return;
+    }
+    if (!movingSteps) return;
+    const found = stepsOnLevel(movingSteps.stepsId);
+    if (!found) {
+      movingSteps = null;
+      return;
+    }
+    const { steps, edge, deck } = found;
+    const offset = fitOffset(edge, alongEdge(edge, event.point) - movingSteps.grab, steps.width);
+    const free = offset !== null && !crowds(edge, (deck.steps ?? []).filter((s) => s !== steps), offset - steps.width / 2, offset + steps.width / 2);
+    if (event.type === 'pointerMove') {
+      if (free) movingSteps = { ...movingSteps, offset };
+      return;
+    }
+    movingSteps = null;
+    if (offset !== null) run({ type: 'moveDeckSteps', stepsId: steps.id, offset });
+  };
+
+  /** Clicking with the Steps tool puts steps on the nearest deck edge of the current level. */
+  const stepsEvent = (event: Exclude<ToolEvent, { type: 'click' }>) => {
+    if (event.type !== 'pointerDown') return;
+    const level = query.currentLevel();
+    let best: { deckId: Id; edgeId: string; offset: number; distance: number } | null = null;
+    for (const deck of level.decks) {
+      const edges = deckEdgesOf(level, deck);
+      const hit = nearestEdge(edges, event.point);
+      if (!hit) continue;
+      const d = hit.edge;
+      const [px, py] = [d.from.x + ((d.to.x - d.from.x) * hit.offset) / d.length, d.from.y + ((d.to.y - d.from.y) * hit.offset) / d.length];
+      const distance = Math.hypot(event.point.x - px, event.point.y - py);
+      if (!best || distance < best.distance) best = { deckId: deck.id, edgeId: d.id, offset: hit.offset, distance };
+    }
+    if (best) run({ type: 'addDeckSteps', deckId: best.deckId, edgeId: best.edgeId, offset: best.offset });
   };
 
   /** Dragging a surface with the Select tool: it slides in grid steps, and lands where the pointer is released. */
@@ -1869,6 +1967,9 @@ export function createEditor(options: EditorOptions = {}): Editor {
       } else if (movingDeck || (event.type === 'pointerDown' && event.target?.kind === 'deck')) {
         moveDeckEvent(event);
         notify();
+      } else if (movingSteps || (event.type === 'pointerDown' && event.target?.kind === 'deckSteps')) {
+        moveStepsEvent(event);
+        notify();
       } else if (movingSurface || (event.type === 'pointerDown' && event.target?.kind === 'surface')) {
         moveSurfaceEvent(event);
         notify();
@@ -1884,6 +1985,11 @@ export function createEditor(options: EditorOptions = {}): Editor {
       } else {
         dragSelectedWall(event);
       }
+      return;
+    }
+    if (activeTool === 'steps') {
+      stepsEvent(event);
+      notify();
       return;
     }
     if (activeTool === 'terrain') {
@@ -2137,7 +2243,24 @@ export function createEditor(options: EditorOptions = {}): Editor {
     notify();
   };
 
+  /** A selected deck's steps' width. */
+  const typeStepsWidth = (text: string) => {
+    const selection = state.selection;
+    if (selection?.kind !== 'deckSteps') return;
+    sizeEdit = { field: 'deckStepsWidth', text, error: null };
+    preview = null;
+    const feet = parseLength(text);
+    if (feet === null) sizeEdit.error = NOT_A_SIZE;
+    else {
+      const next = applyCommand(state, { type: 'setDeckStepsWidth', stepsId: selection.id, width: feet }, newId);
+      if (next === state) sizeEdit.error = SIZE_DOES_NOT_FIT;
+      else preview = { project: next.project, movingWalls: [] };
+    }
+    notify();
+  };
+
   const typeSize = (field: SizeField, text: string) => {
+    if (field === 'deckStepsWidth') return typeStepsWidth(text);
     if (field === 'deckWidth' || field === 'deckLength') return typeDeckSize(field, text);
     if (field === 'fenceLength' || field === 'fenceHeight') return typeFenceSize(field, text);
     if (field === 'fenceOpeningWidth') return typeGateWidth(text);
@@ -2191,6 +2314,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     movingOpening = null;
     movingSurface = null;
     movingDeck = null;
+    movingSteps = null;
     stroke = null;
     movingYardItem = null;
     notify();
@@ -2217,6 +2341,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     movingOpening = null;
     movingSurface = null;
     movingDeck = null;
+    movingSteps = null;
     stroke = null;
     movingYardItem = null;
     wallDrag = null;
@@ -2315,6 +2440,8 @@ export function createEditor(options: EditorOptions = {}): Editor {
       movingOpening = null;
       movingSurface = null;
       movingDeck = null;
+      movingSteps = null;
+    movingSteps = null;
       stroke = null;
       movingYardItem = null;
       wallDrag = null;
@@ -2422,6 +2549,8 @@ export function createEditor(options: EditorOptions = {}): Editor {
       movingOpening = null;
       movingSurface = null;
       movingDeck = null;
+      movingSteps = null;
+    movingSteps = null;
       movingFencePoint = null;
       placingGate = null;
       movingGate = null;
@@ -2488,6 +2617,38 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
     }
     case 'deleteDeck':
       return withProject(editDecks(project, (decks) => removeDeck(decks, command.deckId), command.deckId));
+    case 'addDeckSteps': {
+      const level = levelWith(project, (l) => l.decks.some((d) => d.id === command.deckId));
+      const deck = level?.decks.find((d) => d.id === command.deckId);
+      if (!level || !deck) return state;
+      const edge = deckEdgesOf(level, deck).find((e) => e.id === command.edgeId);
+      const width = command.width ?? DEFAULT_STEPS_WIDTH;
+      const offset = edge && !edge.againstWall && fitsStepsWidth(width) ? fitOffset(edge, command.offset, width) : null;
+      if (!edge || offset === null || crowds(edge, deck.steps ?? [], offset - width / 2, offset + width / 2)) return state;
+      const steps = stepsAtOffset(edge, offset, width, command.stepsId ?? newId());
+      return withProject(editSteps(project, deck.id, () => [...(deck.steps ?? []), steps]));
+    }
+    case 'moveDeckSteps': {
+      const found = findSteps(project, command.stepsId);
+      const offset = found && fitOffset(found.edge, command.offset, found.steps.width);
+      if (!found || offset === null || offset === found.offset) return state;
+      const { edge, steps, deck } = found;
+      if (crowds(edge, others(deck, steps), offset - steps.width / 2, offset + steps.width / 2)) return state;
+      return withProject(editSteps(project, deck.id, (all) => all.map((s) => (s === steps ? stepsAtOffset(edge, offset, steps.width, steps.id) : s))));
+    }
+    case 'setDeckStepsWidth': {
+      const found = findSteps(project, command.stepsId);
+      if (!found || !fitsStepsWidth(command.width) || command.width === found.steps.width) return state;
+      const { edge, steps, deck } = found;
+      const offset = keepOnEdge(edge, found.offset, command.width);
+      if (offset === null || crowds(edge, others(deck, steps), offset - command.width / 2, offset + command.width / 2)) return state;
+      return withProject(editSteps(project, deck.id, (all) => all.map((s) => (s === steps ? stepsAtOffset(edge, offset, command.width, steps.id) : s))));
+    }
+    case 'deleteDeckSteps': {
+      const found = findSteps(project, command.stepsId);
+      if (!found) return state;
+      return withProject(editSteps(project, found.deck.id, (all) => all.filter((s) => s !== found.steps)));
+    }
     case 'deleteDeckRect':
       return withProject(editDecks(project, (decks) => removeDeckRect(decks, command.rectId, newId), command.rectId));
     case 'setDeckDecking':
@@ -2532,6 +2693,8 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
               ? { type: 'deleteOpening', openingId: selection.id }
               : selection.kind === 'deck'
                 ? { type: 'deleteDeckRect', rectId: selection.rectId }
+                : selection.kind === 'deckSteps'
+                ? { type: 'deleteDeckSteps', stepsId: selection.id }
                 : selection.kind === 'surface'
                 ? { type: 'deleteSurface', surfaceId: selection.id }
                 : selection.kind === 'fenceOpening'
@@ -2942,6 +3105,8 @@ function selectionOf(target: HitTarget, yardSelectable: boolean, yard: Yard): Se
       return { kind: 'opening', id: target.openingId };
     case 'deck':
       return { kind: 'deck', id: target.deckId, rectId: target.rectId };
+    case 'deckSteps':
+      return { kind: 'deckSteps', id: target.stepsId };
     case 'deckEdge':
       return { kind: 'deckEdge', id: target.deckId, edgeId: target.edgeId };
     case 'surface':
@@ -3220,6 +3385,51 @@ function editDecks(project: Project, edit: (decks: Deck[]) => Deck[], id: Id): P
     const decks = edit(l.decks);
     return decks === l.decks ? l : { ...l, decks };
   });
+}
+
+/** The steps with this id on the active plan's decks, with their deck, the edge they stand on and how far along it they are. */
+function findSteps(project: Project, stepsId: Id) {
+  for (const level of activeLevels(project)) {
+    for (const deck of level.decks) {
+      const steps = deck.steps?.find((s) => s.id === stepsId);
+      const edge = steps && edgeOfSteps(deckEdgesOf(level, deck), steps);
+      if (steps && edge) return { level, deck, steps, edge, offset: stepsOffset(edge, steps)! };
+    }
+  }
+  return null;
+}
+
+/** A deck's other steps. */
+const others = (deck: Deck, steps: DeckSteps): DeckSteps[] => (deck.steps ?? []).filter((s) => s !== steps);
+
+/** Changes one deck's steps; the deck has none left at all once they are all gone. */
+function editSteps(project: Project, deckId: Id, edit: (steps: DeckSteps[]) => DeckSteps[]): Project {
+  return editDecks(
+    project,
+    (decks) =>
+      decks.map((d) => {
+        if (d.id !== deckId) return d;
+        const steps = edit(d.steps ?? []);
+        const { steps: _, ...rest } = d;
+        return steps.length > 0 ? { ...d, steps } : rest;
+      }),
+    deckId,
+  );
+}
+
+/** What the side panel shows for the selected steps, or null when there are none with this id. */
+function deckStepsSelection(decks: readonly DeckView[], stepsId: Id): SelectionView | null {
+  const view = decks.flatMap((d) => d.steps).find((s) => s.stepsId === stepsId);
+  if (!view) return null;
+  return {
+    kind: 'deckSteps',
+    id: view.stepsId,
+    deckId: view.deckId,
+    width: formatLength(view.width),
+    steps: view.risers,
+    rise: formatLength(view.rise),
+    run: formatLength(view.run),
+  };
 }
 
 /** Changes the active plan's yard; returns the same project if the yard didn't change. */

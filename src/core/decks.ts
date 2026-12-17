@@ -8,6 +8,7 @@
 // the same array when nothing changes, so the editor can tell a no-op from an edit.
 
 import { EPSILON, signedArea } from './geometry';
+import { gapsOn, keepSteps, shiftSteps, stepsViews, type DeckStepsView, type Span, type StepsMove } from './deckSteps';
 import { TOUCH_EPSILON, unionBoxes, type Box } from './footprints';
 import type { Deck, DeckRect, Id, Level, SwatchId, Vec2 } from './model';
 import type { IdGenerator } from './project';
@@ -69,16 +70,32 @@ export function joinDecks(previous: readonly Deck[], newId: IdGenerator): Deck[]
   const taken = new Set<Deck>();
   const next = [...components.values()].map((part): Deck => {
     const first = owner.get(part[0]!)!;
-    if (taken.has(first)) return { ...first, id: newId(), rects: part };
+    if (taken.has(first)) return keepOwnSteps({ ...first, id: newId(), rects: part });
     taken.add(first);
     const same = first.rects.length === part.length && first.rects.every((r, i) => r === part[i]);
     if (same) return first;
-    // Decks that were joined into this one keep their switched-off railings.
-    const off = [...new Set([...new Set(part.map((r) => owner.get(r)!))].flatMap((d) => d.railingOff ?? []))];
-    return { ...first, rects: part, ...(off.length > 0 ? { railingOff: off } : {}) };
+    // Decks that were joined into this one keep their switched-off railings and their steps.
+    const joined = [...new Set(part.map((r) => owner.get(r)!))];
+    const off = [...new Set(joined.flatMap((d) => d.railingOff ?? []))];
+    const steps = joined.flatMap((d) => d.steps ?? []);
+    return keepOwnSteps({
+      ...first,
+      rects: part,
+      ...(off.length > 0 ? { railingOff: off } : {}),
+      ...(steps.length > 0 ? { steps } : {}),
+    });
   });
   // Nothing changed: hand back what we were given.
   return next.length === previous.length && next.every((deck, i) => deck === previous[i]) ? (previous as Deck[]) : next;
+}
+
+/** The deck without the steps whose edge it no longer has. The same deck when none goes. */
+function keepOwnSteps(deck: Deck): Deck {
+  if (!deck.steps) return deck;
+  const steps = keepSteps(deck.steps, outlineEdges(outlineLoops(deck.rects), NO_WALLS, NO_EDGES));
+  if (steps === deck.steps) return deck;
+  const { steps: _, ...rest } = deck;
+  return steps.length > 0 ? { ...deck, steps } : rest;
 }
 
 /** Adds a rectangle, joining it to every deck it touches. The first deck it touches keeps its id. */
@@ -103,11 +120,12 @@ export function moveDeck(decks: readonly Deck[], deckId: Id, by: Vec2, newId: Id
   return joinDecks(moved, newId);
 }
 
-/** A deck slid by `by`: its rectangles, and the edges whose railings are off, go with it. */
+/** A deck slid by `by`: its rectangles, its steps and the edges whose railings are off go with it. */
 function shiftDeck(deck: Deck, by: Vec2): Deck {
   return {
     ...deck,
     rects: shiftRects(deck.rects, by),
+    ...(deck.steps ? { steps: shiftSteps(deck.steps, by) } : {}),
     ...(deck.railingOff ? { railingOff: deck.railingOff.map((id) => shiftEdgeId(id, by)) } : {}),
   };
 }
@@ -245,6 +263,8 @@ export interface DeckEdge {
   againstWall: boolean;
   /** Whether the wood railing runs along it: every edge that isn't against a house wall, unless its railing is switched off. */
   railing: boolean;
+  /** Stretches of the edge, in feet from its start, where there is no railing because steps go down there. */
+  railingGaps: Span[];
 }
 
 /** A post holding up the deck's underside. */
@@ -285,6 +305,8 @@ export interface DeckView {
   holes: Vec2[][];
   /** The pieces of the outline and its holes, with railings and wall contact. */
   edges: DeckEdge[];
+  /** Steps down to the ground from the edges. */
+  steps: DeckStepsView[];
   /** How tall the railing stands. */
   railingHeight: number;
   /** The deck's decking swatch: cedar until another is given. */
@@ -318,6 +340,7 @@ export function deckViews(
   elevation: number,
   groundHeight: (point: Vec2) => number,
   moving: DeckMove | null = null,
+  movingSteps: StepsMove | null = null,
 ): DeckView[] {
   return level.decks.map((deck) => {
     const shown = moving?.deckId === deck.id ? shiftDeck(deck, moving.by) : deck;
@@ -329,7 +352,9 @@ export function deckViews(
       return { rectId: owner.id, ...box };
     });
     const [outline = [], ...holes] = outlineLoops(rects);
-    const edges = outlineEdges([outline, ...holes], level, new Set(shown.railingOff));
+    const bare = outlineEdges([outline, ...holes], level, new Set(shown.railingOff));
+    const steps = stepsViews(deck.id, shown.steps ?? [], bare, elevation, groundHeight, movingSteps);
+    const edges = bare.map((edge) => ({ ...edge, railingGaps: edge.railing ? gapsOn(edge.id, steps) : [] }));
     const area = pieces.reduce((sum, b) => sum + (b.x1 - b.x0) * (b.y1 - b.y0), 0);
     return {
       deckId: deck.id,
@@ -341,6 +366,7 @@ export function deckViews(
       outline,
       holes,
       edges,
+      steps,
       railingHeight: DECK_RAILING_HEIGHT,
       decking: deck.decking ?? DEFAULT_DECKING,
       railing: deck.railing ?? deck.decking ?? DEFAULT_DECKING,
@@ -351,6 +377,15 @@ export function deckViews(
       center: { x: (Math.min(...rects.map((r) => r.x0)) + Math.max(...rects.map((r) => r.x1))) / 2, y: (Math.min(...rects.map((r) => r.y0)) + Math.max(...rects.map((r) => r.y1))) / 2 },
     };
   });
+}
+
+/** A level with no house on it, to find a deck's edges without walls splitting them. */
+const NO_WALLS: Pick<Level, 'corners' | 'walls'> = { corners: [], walls: [] };
+const NO_EDGES: ReadonlySet<string> = new Set();
+
+/** The outline edges of a deck on a level, split where house walls run along them, with no steps cut out of their railing. */
+export function deckEdgesOf(level: Pick<Level, 'corners' | 'walls'>, deck: Deck): DeckEdge[] {
+  return outlineEdges(outlineLoops(deck.rects), level, NO_EDGES);
 }
 
 type Segment = { from: Vec2; to: Vec2 };
@@ -409,7 +444,7 @@ function straighten(loop: Vec2[]): Vec2[] {
 }
 
 /** The edge pieces of the loops, split where a house wall of the level starts or stops running along them. */
-function outlineEdges(loops: readonly (readonly Vec2[])[], level: Level, railingOff: ReadonlySet<string>): DeckEdge[] {
+function outlineEdges(loops: readonly (readonly Vec2[])[], level: Pick<Level, 'corners' | 'walls'>, railingOff: ReadonlySet<string>): DeckEdge[] {
   const corners = new Map(level.corners.map((c) => [c.id, c.position]));
   // Each square-on wall as the strip it covers along its own axis: `axis` x runs east-west.
   interface Strip {
@@ -463,6 +498,7 @@ function outlineEdges(loops: readonly (readonly Vec2[])[], level: Level, railing
           length: tidy(Math.abs(e - s)),
           againstWall: piece.against,
           railing: !piece.against && !railingOff.has(id),
+          railingGaps: [],
         });
       }
     });

@@ -176,6 +176,26 @@ export function dragDeck(deckId: string, rectId: string, from: Vec2, to: Vec2): 
   ];
 }
 
+/** Picking the Steps tool (in Build) and clicking on a deck edge, where the steps go. */
+export function placeSteps(at: Vec2): SessionStep[] {
+  return [{ selectTool: 'steps' }, ...clickGround(at)];
+}
+
+/** Clicking a deck's steps with the Select tool. */
+export function selectSteps(deckId: string, stepsId: string): SessionStep[] {
+  return [{ selectTool: 'select' }, click({ kind: 'deckSteps', deckId, stepsId })];
+}
+
+/** Grabbing a deck's steps at `from` with the Select tool and dropping them with the pointer at `to`: they slide along their edge. */
+export function dragSteps(deckId: string, stepsId: string, from: Vec2, to: Vec2): SessionStep[] {
+  return [
+    { selectTool: 'select' },
+    { tool: { type: 'pointerDown', point: from, target: { kind: 'deckSteps', deckId, stepsId } } },
+    { tool: { type: 'pointerMove', point: to } },
+    { tool: { type: 'pointerUp', point: to } },
+  ];
+}
+
 /**
  * Opening the Yard tab, picking a material (or keeping the one already
  * picked) and dragging out one rectangle surface.

@@ -145,6 +145,15 @@ export function SidePanel() {
             </button>
           )}
         </>
+      ) : selection.kind === 'deckSteps' ? (
+        <>
+          <h2>Deck steps</h2>
+          <p className="side-panel-size">
+            {selection.steps} {selection.steps === 1 ? 'step' : 'steps'}, {selection.rise} down over {selection.run}
+          </p>
+          <SizeInput key={`${selection.id}-w`} field="deckStepsWidth" label="Width" value={selection.width} />
+          <p className="side-panel-hint">The number of steps follows the ground where they land. Drag them to slide them along the deck edge.</p>
+        </>
       ) : selection.kind === 'surface' ? (
         <SurfaceFields key={selection.id} surface={selection} />
       ) : selection.kind === 'fence' ? (
