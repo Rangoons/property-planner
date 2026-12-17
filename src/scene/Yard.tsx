@@ -1,11 +1,12 @@
 import { Html } from '@react-three/drei';
 import type { ThreeEvent } from '@react-three/fiber';
 import { useMemo } from 'react';
-import { BufferGeometry, DoubleSide, Shape, Vector2, Vector3 } from 'three';
+import { BufferGeometry, DoubleSide, Plane, Shape, Vector2, Vector3 } from 'three';
 import type { SurfaceToolPreview as SurfaceToolPreviewData, SurfaceView } from '../core/yard';
 import { swatchById } from '../core/swatches';
 import { toolEvent, useEditorQuery } from '../store';
 import { fromScene, toScene } from './coords';
+import { ItemModel } from './Items';
 import { pickOnClick } from './picking';
 
 const SELECTED_TINT = '#3d8bfd';
@@ -24,9 +25,46 @@ export function Yard() {
   return (
     <group>
       <Surfaces />
+      <YardItems />
       <SurfaceToolPreview />
     </group>
   );
+}
+
+const GROUND = new Plane(new Vector3(0, 1, 0), 0);
+const hit = new Vector3();
+
+/** The trees and raised beds, standing on the ground. Clickable and draggable only in the Yard tab. */
+function YardItems() {
+  const items = useEditorQuery((q) => q.yardItems());
+  const selected = useEditorQuery((q) => {
+    const selection = q.selection();
+    return selection?.kind === 'yardItem' ? selection.id : null;
+  });
+  const selecting = useEditorQuery((q) => q.mode() === 'yard' && q.activeTool() === 'select');
+  return (
+    <group>
+      {items.map((item) => (
+        <group
+          key={item.itemId}
+          onPointerDown={selecting ? grabItem(item.itemId) : undefined}
+          onClick={selecting ? pickOnClick(() => ({ kind: 'yardItem', itemId: item.itemId })) : undefined}
+        >
+          <ItemModel item={item} selected={selected === item.itemId} />
+        </group>
+      ))}
+    </group>
+  );
+}
+
+/** Starts dragging a tree or bed with a plain left press, read where the press meets the ground so it doesn't jump. */
+function grabItem(itemId: string) {
+  return (e: ThreeEvent<PointerEvent>) => {
+    if (e.button !== 0 || e.altKey || e.shiftKey || e.metaKey || e.ctrlKey) return;
+    e.stopPropagation();
+    const point = e.ray.intersectPlane(GROUND, hit) ? fromScene(hit) : fromScene(e.point);
+    toolEvent({ type: 'pointerDown', point, target: { kind: 'yardItem', itemId } });
+  };
 }
 
 function Surfaces() {

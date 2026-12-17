@@ -1,5 +1,6 @@
 import type { ThreeEvent } from '@react-three/fiber';
 import { Plane, Vector3 } from 'three';
+import { catalogEntry } from '../core/catalog';
 import type { ItemView } from '../core/items';
 import type { Id } from '../core/model';
 import { toolEvent, useEditorQuery } from '../store';
@@ -57,14 +58,17 @@ function grab(itemId: string, elevation: number) {
   };
 }
 
-/** The catalog item being placed, following the pointer. */
-export function ItemPreview() {
-  const preview = useEditorQuery((q) => q.itemPreview());
-  if (!preview) return null;
+/**
+ * The catalog item being placed, following the pointer. A tree or raised bed
+ * (`yard`) stands on the ground; anything else on the current level's floor.
+ */
+export function ItemPreview({ yard = false }: { yard?: boolean }) {
+  const preview = useEditorQuery((q) => q.itemPreview(), []);
+  if (!preview || (catalogEntry(preview.catalogId)?.category === 'yard') !== yard) return null;
   return <ItemModel item={preview} ghost />;
 }
 
-function ItemModel({
+export function ItemModel({
   item,
   selected = false,
   ghost = false,
@@ -99,7 +103,15 @@ function ItemModel({
             castShadow={!ghost}
             receiveShadow
           >
-            {part.shape === 'box' ? <boxGeometry args={[1, 1, 1]} /> : <cylinderGeometry args={[0.5, 0.5, 1, 24]} />}
+            {part.shape === 'box' ? (
+              <boxGeometry args={[1, 1, 1]} />
+            ) : part.shape === 'sphere' ? (
+              <sphereGeometry args={[0.5, 24, 16]} />
+            ) : part.shape === 'cone' ? (
+              <coneGeometry args={[0.5, 1, 24]} />
+            ) : (
+              <cylinderGeometry args={[0.5, 0.5, 1, 24]} />
+            )}
             <meshStandardMaterial
               color={partColor(item.catalogId, item.options, part.material, item.cabinetLook)}
               emissive={selected ? SELECTED_TINT : '#000000'}

@@ -32,7 +32,7 @@ export function ItemThumbnail({ entry }: { entry: CatalogEntry }) {
         const cy = VIEW / 2 - ((v[0]! + v[1]!) / 2) * vSize * scale;
         const fill = partColor(entry.id, options, part.material);
         const common = { fill, stroke: '#55606a', strokeWidth: 0.75 };
-        return part.shape === 'cylinder' ? (
+        return part.shape !== 'box' ? (
           <ellipse key={i} cx={cx} cy={cy} rx={w / 2} ry={h / 2} {...common} />
         ) : (
           <rect key={i} x={cx - w / 2} y={cy - h / 2} width={w} height={h} rx={0.5} {...common} />

@@ -3,7 +3,6 @@
 // it was written with; loading one runs the migrations from that version up
 // to the current one, in order.
 import { SCHEMA_VERSION, type Project } from './model';
-import { emptyYard } from './yard';
 
 /** Project data as stored, before it is known to fit the current schema. */
 export type StoredProject = Record<string, unknown>;
@@ -29,7 +28,14 @@ export const MIGRATIONS: Migrations = {
     // Version 2 added the yard, which belongs to the plan: every plan gets an empty one.
     1: (project) => ({
       ...project,
-      plans: Array.isArray(project.plans) ? project.plans.map((plan) => ({ ...plan, yard: emptyYard() })) : project.plans,
+      plans: Array.isArray(project.plans) ? project.plans.map((plan) => ({ ...plan, yard: { surfaces: [] } })) : project.plans,
+    }),
+    // Version 3 gave the yard items (trees and raised beds): every yard starts with none.
+    2: (project) => ({
+      ...project,
+      plans: Array.isArray(project.plans)
+        ? project.plans.map((plan) => ({ ...plan, yard: isRecord(plan.yard) ? { ...plan.yard, items: [] } : plan.yard }))
+        : project.plans,
     }),
   },
 };
@@ -114,5 +120,7 @@ function isYard(yard: unknown): boolean {
     const geometry = s.geometry;
     return isRecord(geometry) && geometry.kind === 'shape' && isArrayOf(geometry.outline, isVec2) && (geometry.outline as unknown[]).length >= 3;
   };
-  return isArrayOf(yard.surfaces, isSurface);
+  const isItem = (i: unknown) =>
+    isRecord(i) && isId(i.id) && isId(i.catalogId) && isVec2(i.position) && isNumber(i.rotationDeg) && isRecord(i.options);
+  return isArrayOf(yard.surfaces, isSurface) && isArrayOf(yard.items, isItem);
 }

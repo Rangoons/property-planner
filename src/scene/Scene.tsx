@@ -39,6 +39,7 @@ export function Scene() {
         />
       </OnCurrentLevel>
       <Yard />
+      <ItemPreview yard />
       <Levels />
       <OnCurrentLevel>
         <ItemPreview />

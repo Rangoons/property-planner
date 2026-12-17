@@ -14,7 +14,7 @@ import { formatArea, formatLength } from './units';
 export const OUTDOOR_GRID = 1;
 
 /** A plan's yard before anything is drawn in it. */
-export const emptyYard = (): Yard => ({ surfaces: [] });
+export const emptyYard = (): Yard => ({ surfaces: [], items: [] });
 
 /** How close, in feet, the pointer must be to a yard point or house corner to snap onto it. */
 export const OUTDOOR_SNAP_DISTANCE = 0.75;

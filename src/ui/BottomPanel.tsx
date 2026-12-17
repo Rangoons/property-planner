@@ -17,7 +17,7 @@ const OPENING_GROUPS: { label: string; entries: OpeningEntry[] }[] = [
 ];
 
 type SwatchCategory = 'paint' | 'floor' | 'siding' | 'backsplash';
-type DecorateCategory = SwatchCategory | Exclude<CatalogCategory, 'stairs'>;
+type DecorateCategory = SwatchCategory | Exclude<CatalogCategory, 'stairs' | 'yard'>;
 
 /** The Decorate catalog's categories. */
 const DECORATE_CATEGORIES: readonly { id: DecorateCategory; name: string }[] = [
@@ -180,6 +180,26 @@ export function BottomPanel() {
               </button>
             ))}
             <SwatchPicker set={SURFACES} />
+            <h3 className="catalog-category">Trees and beds</h3>
+            <div className="catalog-items">
+              {catalogCategory('yard').map((entry) => (
+                <button
+                  key={entry.id}
+                  type="button"
+                  className={`catalog-item${placing === entry.id ? ' active' : ''}`}
+                  aria-pressed={placing === entry.id}
+                  title={`Drag a ${entry.name.toLowerCase()} onto the ground`}
+                  onPointerDown={(e) => {
+                    if (e.button !== 0) return;
+                    e.preventDefault();
+                    pickItem(entry.id);
+                  }}
+                >
+                  <ItemThumbnail entry={entry} />
+                  <span>{entry.name}</span>
+                </button>
+              ))}
+            </div>
           </>
         )}
         {mode === 'decorate' && (
