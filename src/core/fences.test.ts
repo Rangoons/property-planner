@@ -502,13 +502,13 @@ describe('fences and plans', () => {
 });
 
 describe('a project saved before fences', () => {
-  /** What the app saved at schema version 2: a yard of surfaces only. */
+  /** What the app saved at schema version 4: a yard of surfaces, items and terrain, without fences. */
   function oldProject() {
     const project = playSession([]).project();
     return {
       ...project,
-      schemaVersion: 2,
-      plans: project.plans.map((plan) => ({ ...plan, yard: { surfaces: [] } })),
+      schemaVersion: 4,
+      plans: project.plans.map(({ yard: { fences: _, ...yard }, ...plan }) => ({ ...plan, yard })),
     };
   }
 
@@ -530,7 +530,7 @@ describe('a project saved before fences', () => {
     const project = playSession([]).project();
     const [plan] = project.plans;
     const fence = { id: 'f', style: 'board', height: 4, closed: false, points: [p(0, 0), p(10, 0)] };
-    const withFences = (fences: unknown[]) => () => migrateProject({ ...project, plans: [{ ...plan, yard: { surfaces: [], fences } }] });
+    const withFences = (fences: unknown[]) => () => migrateProject({ ...project, plans: [{ ...plan, yard: { ...plan!.yard, fences } }] });
 
     expect(withFences([fence])).not.toThrow();
     expect(withFences([{ ...fence, style: 'hedge' }])).toThrow(ProjectFileError);

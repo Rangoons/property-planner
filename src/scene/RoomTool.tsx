@@ -10,16 +10,26 @@ const GROUND_SIZE = 4000;
 /**
  * An invisible ground plane that turns pointer input into tool events,
  * while a tool is drawing or placing, or an item is being dragged. The house
- * tools read it at the current level's floor; the yard tools (`yard`) at the
- * ground, since the yard belongs to the plan rather than to a level.
+ * tools read it at the current level's floor; the yard tools (`yard`, which
+ * include placing and dragging trees and beds) at the ground, since the yard belongs to the plan rather than to a level.
  */
 export function GroundInput({ yard = false }: { yard?: boolean }) {
   const active = useEditorQuery(
     (q) =>
       yard
-        ? q.activeTool() === 'surface' || q.activeTool() === 'fence' || q.isDraggingSurface() || q.isDraggingFence()
-        : (isDrawingTool(q.activeTool()) && q.activeTool() !== 'surface' && q.activeTool() !== 'fence') ||
-          (q.isDraggingItem() && !q.isDraggingSurface() && !q.isDraggingFence()),
+        ? q.activeTool() === 'surface' ||
+          q.activeTool() === 'fence' ||
+          q.activeTool() === 'terrain' ||
+          q.isDraggingSurface() ||
+          q.isDraggingFence() ||
+          q.isPlacingYardItem() ||
+          q.isDraggingYardItem()
+        : (isDrawingTool(q.activeTool()) &&
+            q.activeTool() !== 'surface' &&
+            q.activeTool() !== 'fence' &&
+            q.activeTool() !== 'terrain' &&
+            !q.isPlacingYardItem()) ||
+          (q.isDraggingItem() && !q.isDraggingSurface() && !q.isDraggingFence() && !q.isDraggingYardItem()),
     [yard],
   );
   const lastPoint = useRef<Vec2 | null>(null);
@@ -43,8 +53,9 @@ export function GroundInput({ yard = false }: { yard?: boolean }) {
       (e.target as Element | null)?.setPointerCapture?.(e.pointerId);
     }
     e.stopPropagation();
-    // A door or window goes where the pointer meets a wall, not on the ground behind it.
-    const nearest = isMovingOpening() ? e.intersections[0]?.point : undefined;
+    // A door or window goes where the pointer meets a wall, not on the ground behind it;
+    // the terrain brush where it meets the hill the user sees, not the flat ground behind.
+    const nearest = isMovingOpening() ? e.intersections[0]?.point : e.intersections.find((hit) => hit.object.userData.terrain)?.point;
     const point = fromScene(nearest ?? e.point);
     lastPoint.current = point;
     // Shift locks a surface's or fence's edges to 45° steps.

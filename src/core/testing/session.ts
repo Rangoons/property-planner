@@ -1,5 +1,6 @@
 import {
   createEditor,
+  type BrushKind,
   type Command,
   type Editor,
   modeOfItem,
@@ -13,17 +14,26 @@ import {
   type ToolName,
 } from '../editor';
 import type { FenceStyle, Vec2 } from '../model';
+import type { SurfaceKind } from '../yard';
 
 /** One thing the user does, in the order they do it. */
 export type SessionStep =
   | { tool: ToolEvent }
   /** Clicking a tab in the bottom panel. */
   | { mode: Mode }
+  /** Choosing a brush for the Terrain tool, in the Yard tab. */
+  | { terrainBrush: BrushKind }
+  /** Dragging the brush size slider (feet across). */
+  | { brushSize: number }
   | { selectTool: ToolName }
   | { typed: string }
   | { pickSwatch: string }
   /** Picking a fence style in the Yard tab, which switches to the Fence tool. */
   | { pickFenceStyle: FenceStyle }
+  /** The Surface tool's shape or path option. */
+  | { surfaceKind: SurfaceKind }
+  /** The width, in feet, of the paths the Surface tool draws. */
+  | { pathWidth: number }
   | { justThisWall: boolean }
   /** The view button that switches the satellite image on or off. */
   | { satelliteShown: boolean }
@@ -61,10 +71,17 @@ function playStep(editor: Editor, step: SessionStep): void {
   else if ('size' in step) editor.typeSize(step.size, step.typed);
   else if ('tool' in step) editor.toolEvent(step.tool);
   else if ('mode' in step) editor.setMode(step.mode);
+  else if ('terrainBrush' in step) {
+    openTabFor(editor, 'yard');
+    editor.setTerrainBrush(step.terrainBrush);
+  }
+  else if ('brushSize' in step) editor.setBrushSize(step.brushSize);
   else if ('selectTool' in step) {
     openTabFor(editor, modeOfTool(step.selectTool));
     editor.selectTool(step.selectTool);
   }
+  else if ('surfaceKind' in step) editor.setSurfaceKind(step.surfaceKind);
+  else if ('pathWidth' in step) editor.setPathWidth(step.pathWidth);
   else if ('typed' in step) editor.typeValue(step.typed);
   else if ('pickSwatch' in step) {
     openTabFor(editor, modeOfSwatch(step.pickSwatch));
@@ -124,7 +141,7 @@ export function drawWall(from: Vec2, to: Vec2): SessionStep[] {
  * picked) and dragging out one rectangle surface.
  */
 export function drawSurface(from: Vec2, to: Vec2, material?: string): SessionStep[] {
-  return [material ? { pickSwatch: material } : { selectTool: 'surface' }, ...drag(from, to)];
+  return [material ? { pickSwatch: material } : { selectTool: 'surface' }, { surfaceKind: 'shape' }, ...drag(from, to)];
 }
 
 /**
@@ -136,6 +153,7 @@ export function drawSurface(from: Vec2, to: Vec2, material?: string): SessionSte
 export function drawShape(corners: Vec2[], { material, close = 'click' }: { material?: string; close?: 'click' | 'enter' | false } = {}): SessionStep[] {
   return [
     material ? { pickSwatch: material } : { selectTool: 'surface' },
+    { surfaceKind: 'shape' },
     ...corners.flatMap((corner) => clickGround(corner)),
     ...(close === 'click' && corners[0] ? clickGround(corners[0]) : []),
     ...(close === 'enter' ? ['enter' as const] : []),
@@ -172,6 +190,28 @@ export function dragFencePoint(fenceId: string, index: number, from: Vec2, to: V
   ];
 }
 
+/**
+ * Opening the Yard tab, choosing the Surface tool's path option and a width
+ * and material if given (else keeping those already chosen), and clicking out
+ * a centerline. The path is finished by clicking its last point again
+ * (`finish: 'click'`, the default) or with Enter (`'enter'`); `false` leaves
+ * it open.
+ */
+export function drawPath(
+  points: Vec2[],
+  { width, material, finish = 'click' }: { width?: number; material?: string; finish?: 'click' | 'enter' | false } = {},
+): SessionStep[] {
+  const last = points[points.length - 1];
+  return [
+    material ? { pickSwatch: material } : { selectTool: 'surface' },
+    { surfaceKind: 'path' },
+    ...(width === undefined ? [] : [{ pathWidth: width }]),
+    ...points.flatMap((point) => clickGround(point)),
+    ...(finish === 'click' && last ? clickGround(last) : []),
+    ...(finish === 'enter' ? ['enter' as const] : []),
+  ];
+}
+
 /** In the Yard tab, clicking a surface with the Select tool. */
 export function selectSurface(surfaceId: string): SessionStep[] {
   return [{ mode: 'yard' }, click({ kind: 'surface', surfaceId })];
@@ -187,7 +227,41 @@ export function dragSurface(surfaceId: string, from: Vec2, to: Vec2): SessionSte
   ];
 }
 
-/** Picking a catalog item and dragging it in to drop at `at`. */
+/**
+ * Opening the Yard tab, choosing the Terrain tool with a brush and size, and
+ * sculpting one stroke: pressing at the first point, moving through the
+ * rest, and releasing at the last.
+ */
+export function brushTerrain(brush: BrushKind, size: number, path: Vec2[]): SessionStep[] {
+  const [first, ...rest] = path;
+  if (!first) return [];
+  const last = rest[rest.length - 1] ?? first;
+  return [
+    { selectTool: 'terrain' },
+    { terrainBrush: brush },
+    { brushSize: size },
+    { tool: { type: 'pointerDown', point: first } },
+    ...rest.map((point): SessionStep => ({ tool: { type: 'pointerMove', point } })),
+    { tool: { type: 'pointerUp', point: last } },
+  ];
+}
+
+/** In the Yard tab, clicking a tree or raised bed with the Select tool. */
+export function selectYardItem(itemId: string): SessionStep[] {
+  return [{ mode: 'yard' }, click({ kind: 'yardItem', itemId })];
+}
+
+/** In the Yard tab, grabbing a tree or raised bed at `from` with the Select tool and dropping it with the pointer at `to`. */
+export function dragYardItem(itemId: string, from: Vec2, to: Vec2): SessionStep[] {
+  return [
+    { mode: 'yard' },
+    { tool: { type: 'pointerDown', point: from, target: { kind: 'yardItem', itemId } } },
+    { tool: { type: 'pointerMove', point: to } },
+    { tool: { type: 'pointerUp', point: to } },
+  ];
+}
+
+/** Picking a catalog item (a yard item too: its tab opens first) and dragging it in to drop at `at`. */
 export function placeItem(catalogId: string, at: Vec2): SessionStep[] {
   return [
     { pickItem: catalogId },

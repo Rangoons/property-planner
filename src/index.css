@@ -124,6 +124,19 @@ button {
   border-color: #3d8bfd;
 }
 
+/* The Surface tool's shape or path option, and a path's width. */
+.surface-options {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.surface-options .catalog-item {
+  width: auto;
+  padding: 8px 14px;
+}
+
 .side-panel-row {
   display: flex;
   gap: 6px;
@@ -773,4 +786,12 @@ button.primary {
 
 .side-panel-swatch-grid .swatch {
   width: auto;
+}
+
+.terrain-brushes {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  min-width: 220px;
 }
