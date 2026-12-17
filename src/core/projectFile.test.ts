@@ -3,7 +3,7 @@ import { createEditor, type Queries } from './editor';
 import type { Migrations } from './migrations';
 import { exportProjectFile, importProjectFile, ProjectFileError, readProjectFile, type ImageCodec } from './projectFile';
 import { createMemoryStorage } from './storage';
-import { drawPath, drawRoom, drawSurface, play, sequentialIds, type SessionStep } from './testing/session';
+import { drawPath, drawRoom, drawSurface, placeItem, play, sequentialIds, type SessionStep } from './testing/session';
 
 const p = (x: number, y: number) => ({ x, y });
 const next: SessionStep = { command: { type: 'setupNext' } };
@@ -77,6 +77,9 @@ describe('the yard in a project file', () => {
       { command: { type: 'renameSurface', surfaceId: source.editor.query.surfaces()[0]!.surfaceId, name: 'Vegetable garden' } },
       { command: { type: 'duplicatePlan', planId: source.editor.query.activePlan().id } },
       ...drawSurface(p(50, 20), p(60, 30), 'surface.flagstone'),
+      ...placeItem('tree.fruit', p(70, 70)),
+      { size: 'canopyWidth', typed: `12'` },
+      'enter',
     ]);
     const text = await exportProjectFile(source.editor, source.storage, codec, NOW);
 
@@ -86,8 +89,10 @@ describe('the yard in a project file', () => {
 
     expect(snapshot(editor.query)).toEqual(snapshot(source.editor.query));
     expect(editor.query.surfaces().map((s) => s.label)).toEqual(['Vegetable garden · 800 sq ft', 'Flagstone · 100 sq ft']);
+    expect(editor.query.yardItems()).toMatchObject([{ catalogId: 'tree.fruit', position: p(70, 70), width: 12, depth: 12 }]);
     play(editor, [{ command: { type: 'switchToNextPlan' } }]);
     expect(editor.query.surfaces().map((s) => s.label)).toEqual(['Vegetable garden · 800 sq ft']);
+    expect(editor.query.yardItems()).toEqual([]);
   });
 
   it('keeps a path as a path, so its width can still be changed', async () => {
@@ -112,7 +117,7 @@ describe('the yard in a project file', () => {
     await expect(readProjectFile(JSON.stringify(file), codec)).rejects.toBeInstanceOf(ProjectFileError);
   });
 
-  it('opens empty from a file saved before the yard', async () => {
+  it('opens empty, with flat terrain, from a file saved before the yard', async () => {
     const { editor, storage } = await builtProject();
     const file = JSON.parse(await exportProjectFile(editor, storage, codec, NOW));
     file.project.schemaVersion = 1;
@@ -120,7 +125,7 @@ describe('the yard in a project file', () => {
 
     const { project } = await readProjectFile(JSON.stringify(file), codec);
 
-    expect(project.plans.map((plan) => plan.yard)).toEqual([{ surfaces: [] }]);
+    expect(project.plans.map((plan) => plan.yard)).toEqual([{ surfaces: [], items: [], terrain: { cellSize: 4, heights: {} } }]);
     expect(project.plans[0]!.levels[0]!.rooms).toHaveLength(2);
   });
 });
@@ -201,7 +206,7 @@ describe('migrations', () => {
       1: ({ title, ...rest }) => ({ ...rest, name: title }),
       2: (project) => ({
         ...project,
-        plans: Object.values(project.plans as object).map((plan) => ({ ...plan, yard: { surfaces: [] } })),
+        plans: Object.values(project.plans as object).map((plan) => ({ ...plan, yard: { surfaces: [], items: [], terrain: { cellSize: 4, heights: {} } } })),
       }),
     },
   };

@@ -25,7 +25,15 @@ export type PartMaterial =
   /** Cast-iron grates and burners. */
   | 'grate'
   /** A sink's stainless basin. */
-  | 'basin';
+  | 'basin'
+  /** Yard plants and beds, in fixed colors. */
+  | 'trunk'
+  | 'leaves'
+  | 'pine'
+  | 'blossom'
+  | 'fruit'
+  | 'timber'
+  | 'soil';
 
 /**
  * One shape, as fractions of the item's size. x runs across the width
@@ -33,7 +41,7 @@ export type PartMaterial =
  * to the back (0.5), and z from the floor (0) to the top (1).
  */
 export interface Part {
-  shape: 'box' | 'cylinder';
+  shape: 'box' | 'cylinder' | 'sphere' | 'cone';
   x: [number, number];
   y: [number, number];
   z: [number, number];
@@ -102,7 +110,30 @@ export function stairParts(risers: number): Part[] {
   );
 }
 
+const round = (shape: 'cylinder' | 'sphere' | 'cone', x: [number, number], y: [number, number], z: [number, number], material: PartMaterial): Part => ({
+  shape,
+  x,
+  y,
+  z,
+  material,
+});
+
+/** A trunk (a hair of the canopy's width, scaled by the item's size) under a canopy. */
+const trunk = (top: number): Part => round('cylinder', [-0.025, 0.025], [-0.025, 0.025], [0, top], 'trunk');
+
 const MODELS: Record<string, Part[]> = {
+  // Trees and shrubs (the yard catalog): x and y are the canopy, z the height.
+  'tree.deciduous': [trunk(0.55), round('sphere', [-0.5, 0.5], [-0.5, 0.5], [0.3, 1], 'leaves')],
+  'tree.evergreen': [trunk(0.2), round('cone', [-0.5, 0.5], [-0.5, 0.5], [0.12, 1], 'pine')],
+  'tree.fruit': [
+    trunk(0.5),
+    round('sphere', [-0.5, 0.5], [-0.5, 0.5], [0.3, 1], 'leaves'),
+    round('sphere', [-0.3, -0.18], [-0.3, -0.18], [0.5, 0.62], 'fruit'),
+    round('sphere', [0.12, 0.24], [0.05, 0.17], [0.55, 0.67], 'fruit'),
+    round('sphere', [-0.1, 0.02], [0.2, 0.32], [0.4, 0.52], 'fruit'),
+  ],
+  'tree.ornamental': [trunk(0.5), round('sphere', [-0.5, 0.5], [-0.5, 0.5], [0.28, 1], 'blossom')],
+  'tree.shrub': [round('sphere', [-0.5, 0.5], [-0.5, 0.5], [0, 1], 'leaves')],
   'furniture.sofa': seat(0.08),
   'furniture.armchair': seat(0.18),
   'furniture.coffee-table': table(0.06),
@@ -150,9 +181,24 @@ export function modelParts(catalogId: string, size?: ItemSize, look: CabinetLook
   }
   if (kind && size) return cabinetParts(kind, size, look);
   const sized = size ?? catalogEntry(catalogId)?.defaultSize;
+  if (catalogId === 'bed.raised' && sized) return bedParts(sized);
   const appliance = sized && applianceParts(catalogId, sized, look);
   if (appliance) return appliance;
   return MODELS[catalogId] ?? FALLBACK;
+}
+
+/** A raised bed: a timber frame, 2" boards, around soil filled most of the way up. */
+function bedParts(size: ItemSize): Part[] {
+  const { box } = feetParts(size);
+  const board = 2 * (1 / 12);
+  const [w, d, h] = [size.width / 2, size.depth / 2, size.height];
+  return [
+    box([-w + board, w - board], [-d + board, d - board], [0, h * 0.85], 'soil'),
+    box([-w, w], [-d, -d + board], [0, h], 'timber'),
+    box([-w, w], [d - board, d], [0, h], 'timber'),
+    box([-w, -w + board], [-d + board, d - board], [0, h], 'timber'),
+    box([w - board, w], [-d + board, d - board], [0, h], 'timber'),
+  ];
 }
 
 // Cabinets (SPEC.md §4.6): generated for any size, door style and hardware.
@@ -316,7 +362,10 @@ function cabinetParts(kind: string, size: ItemSize, look: CabinetLook): Part[] {
   return parts;
 }
 
-const FIXED_COLORS: Record<'bedding' | 'metal' | 'toeKick' | 'glass' | 'darkGlass' | 'grate' | 'basin', string> = {
+const FIXED_COLORS: Record<
+  'bedding' | 'metal' | 'toeKick' | 'glass' | 'darkGlass' | 'grate' | 'basin' | 'trunk' | 'leaves' | 'pine' | 'blossom' | 'fruit' | 'timber' | 'soil',
+  string
+> = {
   bedding: '#f4f2ee',
   metal: '#3a3a3a',
   toeKick: '#4a4642',
@@ -324,6 +373,13 @@ const FIXED_COLORS: Record<'bedding' | 'metal' | 'toeKick' | 'glass' | 'darkGlas
   darkGlass: '#17191b',
   grate: '#2b2b2b',
   basin: '#b8bbbd',
+  trunk: '#6b5238',
+  leaves: '#6a9a4f',
+  pine: '#2f6b4a',
+  blossom: '#e3a0b5',
+  fruit: '#c8402f',
+  timber: '#9c7b55',
+  soil: '#4e3b2a',
 };
 
 /** Mixes an sRGB hex color toward black by `amount` (0 to 1). */

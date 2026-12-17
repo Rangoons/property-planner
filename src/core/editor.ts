@@ -1,5 +1,5 @@
 import { nanoid } from 'nanoid';
-import type { Id, Item, Level, Plan, Project, Surface, SurfaceGeometry, SwatchId, Vec2, WallFace, WallSide, Yard } from './model';
+import type { Id, Item, Level, Plan, Project, Surface, SurfaceGeometry, SwatchId, Terrain, Vec2, WallFace, WallSide, Yard } from './model';
 import { DEFAULT_SURFACE, swatchSetOf } from './swatches';
 import { DEFAULT_WALL_THICKNESS, newProject, type IdGenerator } from './project';
 import {
@@ -128,8 +128,38 @@ import {
   type SurfaceToolPreview,
   type SurfaceView,
 } from './yard';
+import {
+  BRUSH_KINDS,
+  brushTerrain,
+  clampBrushSize,
+  DEFAULT_BRUSH_SIZE,
+  extendStroke,
+  startStroke,
+  terrainExtent,
+  terrainHeight,
+  type BrushKind,
+  type BrushStroke,
+} from './terrain';
+import { houseFootprint, terrainMesh, type TerrainMesh } from './terrainMesh';
+import {
+  addYardItem,
+  fitsYardItem,
+  isYardItem,
+  MAX_TREE_HEIGHT,
+  MAX_YARD_ITEM_SPAN,
+  moveYardItem,
+  newYardItem,
+  removeYardItem,
+  resizeYardItemIn,
+  rotateYardItem,
+  yardItemViews,
+  type YardItemMove,
+  type YardItemSize,
+} from './yardItems';
 
 export { MIN_WALL_LENGTH };
+export { BRUSH_KINDS, MAX_BRUSH_SIZE, MIN_BRUSH_SIZE, BRUSH_NAMES, type BrushKind } from './terrain';
+export type { TerrainMesh } from './terrainMesh';
 
 /**
  * What a click in the 3D view landed on, found by the shell's raycast.
@@ -142,6 +172,8 @@ export type HitTarget =
   | { kind: 'opening'; openingId: Id }
   /** A surface in the yard. Only the Yard tab can select it. */
   | { kind: 'surface'; surfaceId: Id }
+  /** A tree or raised bed in the yard. Only the Yard tab can select it. */
+  | { kind: 'yardItem'; itemId: Id }
   | { kind: 'ground' };
 
 /** A pointer action from the shell, already turned into plan coordinates (feet). */
@@ -169,7 +201,8 @@ export type Selection =
   | { kind: 'room'; id: Id }
   | { kind: 'item'; id: Id }
   | { kind: 'opening'; id: Id }
-  | { kind: 'surface'; id: Id };
+  | { kind: 'surface'; id: Id }
+  | { kind: 'yardItem'; id: Id };
 
 /** What the side panel shows for the selection. */
 export type SelectionView =
@@ -227,6 +260,22 @@ export type SelectionView =
       label: string;
       /** The width of a path, e.g. `10'`; null for a shape. */
       pathWidth: string | null;
+    }
+  /**
+   * A tree or raised bed. A `tree`'s `width` is its canopy and `height` its
+   * height; a `bed` has a `width` and a `length`, and a fixed height.
+   * Sizes are formatted, e.g. `30'`; `length` is null for a tree.
+   */
+  | {
+      kind: 'yardItem';
+      id: Id;
+      name: string;
+      shape: 'tree' | 'bed';
+      /** Width × depth, e.g. `30' × 30'`. */
+      size: string;
+      width: string;
+      length: string | null;
+      height: string;
     };
 
 
@@ -263,10 +312,30 @@ export type SizeField =
   | 'openingSill'
   | 'stairWidth'
   | 'itemWidth'
+  /** A selected path's width. */
   | 'pathWidth'
+  /** A selected tree's canopy width and height. */
+  | 'canopyWidth'
+  | 'canopyHeight'
+  /** A selected raised bed's width and length. */
+  | 'bedWidth'
+  | 'bedLength'
   | 'ceilingHeight';
 
-const SIZE_FIELD_KIND: Record<Exclude<SizeField, 'ceilingHeight' | 'stairWidth' | 'itemWidth' | 'pathWidth'>, Selection['kind']> = {
+/** How a yard item size field changes the item: which size it sets, and the kind of item that has it. */
+const YARD_SIZE_FIELDS = {
+  canopyWidth: { size: 'width', kind: 'tree', max: MAX_YARD_ITEM_SPAN },
+  canopyHeight: { size: 'height', kind: 'tree', max: MAX_TREE_HEIGHT },
+  bedWidth: { size: 'width', kind: 'bed', max: MAX_YARD_ITEM_SPAN },
+  bedLength: { size: 'depth', kind: 'bed', max: MAX_YARD_ITEM_SPAN },
+} as const satisfies Record<string, { size: keyof YardItemSize; kind: 'tree' | 'bed'; max: number }>;
+
+const isYardSizeField = (field: SizeField): field is keyof typeof YARD_SIZE_FIELDS => field in YARD_SIZE_FIELDS;
+
+const SIZE_FIELD_KIND: Record<
+  Exclude<SizeField, 'ceilingHeight' | 'stairWidth' | 'itemWidth' | 'pathWidth' | keyof typeof YARD_SIZE_FIELDS>,
+  Selection['kind']
+> = {
   wallLength: 'wall',
   roomWidth: 'room',
   roomLength: 'room',
@@ -292,7 +361,7 @@ export const SIZE_DOES_NOT_FIT = `That size doesn't fit here`;
  * The tools in the bottom panel. `select` is the default. `paint`, `floor`
  * and `siding` apply the picked swatch to what is clicked.
  */
-export type ToolName = 'select' | 'room' | 'wall' | 'paint' | 'floor' | 'siding' | 'backsplash' | 'surface';
+export type ToolName = 'select' | 'room' | 'wall' | 'paint' | 'floor' | 'siding' | 'backsplash' | 'surface' | 'terrain';
 
 /**
  * The tools that use a swatch, named after the swatch set they use. All
@@ -321,7 +390,7 @@ export const MODES: readonly Mode[] = ['build', 'decorate', 'yard'];
 const MODE_TOOLS: Record<Mode, readonly ToolName[]> = {
   build: ['select', 'room', 'wall'],
   decorate: ['select', 'paint', 'floor', 'siding', 'backsplash'],
-  yard: ['select', 'surface'],
+  yard: ['select', 'surface', 'terrain'],
 };
 
 /** The mode a tool is chosen in, or null for `select`, which every mode has. */
@@ -340,13 +409,14 @@ export function modeOfSwatch(swatchId: SwatchId): Mode | null {
 /**
  * The mode a catalog item, door, window or opening is picked in, or null
  * when the id is unknown. Stairs and everything that goes in a wall belong
- * to Build; furniture, kitchen and appliances to Decorate.
+ * to Build; furniture, kitchen and appliances to Decorate; trees and
+ * raised beds to Yard.
  */
 export function modeOfItem(catalogId: string): Mode | null {
   if (openingEntry(catalogId)) return 'build';
   const entry = catalogEntry(catalogId);
   if (!entry) return null;
-  return entry.category === 'stairs' ? 'build' : 'decorate';
+  return entry.category === 'stairs' ? 'build' : entry.category === 'yard' ? 'yard' : 'decorate';
 }
 
 /** The active tool: one from the bottom panel, or `place` while an item or opening picked from the catalog is being placed. */
@@ -482,6 +552,24 @@ export type Command =
   /** Moves a surface under all the others. */
   | { type: 'sendSurfaceToBack'; surfaceId: Id }
   | { type: 'deleteSurface'; surfaceId: Id }
+  /**
+   * Sculpts the active plan's terrain with one brush stroke along `path`
+   * (plan points, in order), `size` feet across. Ground beyond the image's
+   * edge doesn't change; a stroke that changes nothing is ignored.
+   */
+  | { type: 'brushTerrain'; brush: BrushKind; size: number; path: Vec2[] }
+  /** A tree or raised bed (a yard catalog id) at an exact spot in the active plan's yard; ignored for any other catalog id. */
+  | { type: 'placeYardItem'; catalogId: string; position: Vec2; rotationDeg: number; itemId?: Id }
+  | { type: 'moveYardItem'; itemId: Id; position: Vec2 }
+  /** Turns a yard item by `byDeg`, counterclockwise from above. */
+  | { type: 'rotateYardItem'; itemId: Id; byDeg: number }
+  /**
+   * Sizes a yard item: `width` is a tree's canopy (it stays round) or a
+   * bed's width, `depth` a bed's length, `height` a tree's height. A size
+   * the item can't take changes nothing.
+   */
+  | ({ type: 'setYardItemSize'; itemId: Id } & YardItemSize)
+  | { type: 'deleteYardItem'; itemId: Id }
   /** Runs the property setup again, to replace or realign the image. */
   | { type: 'openSetup' }
   | { type: 'cancelSetup' }
@@ -583,7 +671,27 @@ export interface Queries {
    * dragged shown where it is now. Empty while the yard is hidden.
    */
   surfaces(): SurfaceView[];
+  /**
+   * The ground height at a plan point, in feet above the ground level's
+   * floor (negative below it). 0 on untouched ground and past the satellite
+   * image's edge. It includes a brush stroke still being dragged. Available
+   * whether or not the yard is shown.
+   */
+  groundHeight(point: Vec2): number;
+  /**
+   * The sculpted ground as a mesh to draw, without the triangles inside the
+   * house's footprint, or null while the ground is flat. The same object
+   * until the terrain or the house changes.
+   */
+  terrainMesh(): TerrainMesh | null;
+  /** The brush the Terrain tool sculpts with. */
+  terrainBrush(): BrushKind;
+  /** How wide the brush is, in feet. */
+  brushSize(): number;
+  /** Where the brush would land while the Terrain tool is hovering over the ground, or null. */
+  brushCursor(): { center: Vec2; radius: number; brush: BrushKind } | null;
   /** The selected wall, room, item, opening or surface, or null when nothing is selected. */
+  /** The selected wall, room, item, opening, surface, tree or raised bed, or null when nothing is selected. */
   selection(): SelectionView | null;
   /** Boxes to draw for the walls of a level (the current level by default). */
   wallSolids(levelId?: Id): WallSolid[];
@@ -608,6 +716,16 @@ export interface Queries {
   items(levelId?: Id): ItemView[];
   /** The item being placed from the catalog, where it would land, or null. */
   itemPreview(): ItemView | null;
+  /**
+   * The trees and raised beds of the active plan's yard, in the order they
+   * were placed, with one being dragged shown where it is now. They belong
+   * to the yard, not a level, so this doesn't change with the level. Empty
+   * while the yard is hidden.
+   */
+  yardItems(): ItemView[];
+  /** Whether a tree or raised bed is being placed or dragged, so the pointer is read on the ground, not on the current level's floor. */
+  isPlacingYardItem(): boolean;
+  isDraggingYardItem(): boolean;
   /** The cabinet runs on a level (the current level by default). */
   cabinetRuns(levelId?: Id): CabinetRun[];
   /** The countertops over the base cabinets of a level (the current level by default). */
@@ -668,6 +786,10 @@ export interface Editor {
   setSurfaceKind(kind: SurfaceKind): void;
   /** Sets the width, in feet, of the paths the Surface tool draws next. Ignored when it isn't a width a path can have. */
   setPathWidth(feet: number): void;
+  /** Chooses the brush the Terrain tool sculpts with. Not an undo step and not saved. */
+  setTerrainBrush(brush: BrushKind): void;
+  /** Sets the brush's width in feet, kept between the smallest and largest size. Not an undo step and not saved. */
+  setBrushSize(feet: number): void;
   /** Switches the ground between the satellite image and plain grass. Does nothing before an image is set up. */
   setSatelliteShown(on: boolean): void;
   toolEvent(event: ToolEvent): void;
@@ -751,6 +873,15 @@ export function createEditor(options: EditorOptions = {}): Editor {
   let pathWidth = DEFAULT_PATH_WIDTH;
   /** The surface being dragged, and how far it has been moved so far. */
   let movingSurface: SurfaceMove | null = null;
+  // The Terrain tool: the brush and its width (tool state, like the picked swatch), the stroke being
+  // dragged with the terrain so far, the points it has passed through, and where the brush hovers.
+  let terrainBrush: BrushKind = BRUSH_KINDS[0];
+  let brushSize = DEFAULT_BRUSH_SIZE;
+  let stroke: { path: Vec2[]; state: BrushStroke } | null = null;
+  let brushHover: Vec2 | null = null;
+  let meshCache: { terrain: Terrain; levels: Plan['levels']; groundLevelId: Id; mesh: TerrainMesh | null } | null = null;
+  /** The tree or raised bed being dragged. */
+  let movingYardItem: YardItemMove | null = null;
   /**
    * The catalog item being placed: the turn the user gave it, where the
    * pointer is, and where it would land (null until the pointer is over the plan).
@@ -896,6 +1027,22 @@ export function createEditor(options: EditorOptions = {}): Editor {
     pathWidth: () => pathWidth,
     yardShown: () => query.groundShown(),
     surfaces: () => (query.yardShown() ? surfaceViews(activePlan().yard, movingSurface) : []),
+    groundHeight: (point) => terrainHeight(stroke?.state.terrain ?? activePlan().yard.terrain, point),
+    terrainMesh: () => {
+      const plan = activePlan();
+      const terrain = stroke?.state.terrain ?? plan.yard.terrain;
+      if (!meshCache || meshCache.terrain !== terrain || meshCache.levels !== plan.levels || meshCache.groundLevelId !== plan.groundLevelId) {
+        meshCache = { terrain, levels: plan.levels, groundLevelId: plan.groundLevelId, mesh: terrainMesh(terrain, houseFootprint(plan)) };
+      }
+      return query.yardShown() ? meshCache.mesh : null;
+    },
+    terrainBrush: () => terrainBrush,
+    brushSize: () => brushSize,
+    brushCursor: () =>
+      brushHover && activeTool === 'terrain' && query.yardShown()
+        ? { center: brushHover, radius: brushSize / 2, brush: terrainBrush }
+        : null,
+    yardItems: () => (query.yardShown() ? yardItemViews(activePlan().yard, movingYardItem) : []),
     selection: () =>
       state.selection
         ? selectionView(query.currentLevel(), state.selection, riseOf(query.currentLevel().id), activePlan().yard)
@@ -949,8 +1096,10 @@ export function createEditor(options: EditorOptions = {}): Editor {
       if (!entry || !placingOpening?.spot) return null;
       return openingView(query.currentLevel(), newOpening(entry, placingOpening.spot, ''));
     },
-    isDraggingItem: () => moving !== null || movingOpening !== null || movingSurface !== null,
+    isDraggingItem: () => moving !== null || movingOpening !== null || movingSurface !== null || movingYardItem !== null,
     isDraggingSurface: () => movingSurface !== null,
+    isPlacingYardItem: () => placing !== null && isYardItem(placing.catalogId),
+    isDraggingYardItem: () => movingYardItem !== null,
     pickedOpening: () => placingOpening?.style ?? null,
     isMovingOpening: () => placingOpening !== null || movingOpening !== null,
     isDraggingWall: () => wallDrag !== null,
@@ -971,6 +1120,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
   const landing = (catalogId: string, item: Item | null, rotationDeg: number, point: Vec2): ItemPlacement | null => {
     const entry = catalogEntry(catalogId);
     if (!entry) return null;
+    if (entry.category === 'yard') return { position: snapOutdoor(point), rotationDeg };
     const level = query.currentLevel();
     const size = itemSize(entry, item ?? undefined, riseOf(level.id));
     return snapItem(level, entry, size, rotationDeg, point, item?.id);
@@ -1075,6 +1225,12 @@ export function createEditor(options: EditorOptions = {}): Editor {
     activeTool = 'select';
     if (!landed) return;
     const itemId = newId();
+    if (isYardItem(catalogId)) {
+      if (!query.yardShown()) return;
+      const next = applyCommand(state, { type: 'placeYardItem', catalogId, ...landed, itemId }, newId);
+      commit(next === state ? next : { ...next, selection: { kind: 'yardItem', id: itemId } });
+      return;
+    }
     const levelId = query.currentLevel().id;
     const next = applyCommand(state, { type: 'placeItem', levelId, catalogId, ...landed, itemId }, newId);
     commit(next === state ? next : { ...next, selection: { kind: 'item', id: itemId } });
@@ -1132,6 +1288,31 @@ export function createEditor(options: EditorOptions = {}): Editor {
     const { surfaceId } = movingSurface;
     movingSurface = null;
     run({ type: 'moveSurface', surfaceId, by });
+  };
+
+  /** Dragging a tree or raised bed with the Select tool: it slides in grid steps, and lands where the pointer is released. */
+  const moveYardItemEvent = (event: Exclude<ToolEvent, { type: 'click' }>) => {
+    if (event.type === 'pointerDown') {
+      const target = event.target;
+      const item = target?.kind === 'yardItem' ? activePlan().yard.items.find((i) => i.id === target.itemId) : undefined;
+      if (!item || !yardSelectable()) return;
+      movingYardItem = {
+        itemId: item.id,
+        grab: { x: event.point.x - item.position.x, y: event.point.y - item.position.y },
+        position: item.position,
+      };
+      commit({ ...state, selection: { kind: 'yardItem', id: item.id } });
+      return;
+    }
+    if (!movingYardItem) return;
+    const position = snapOutdoor({ x: event.point.x - movingYardItem.grab.x, y: event.point.y - movingYardItem.grab.y });
+    if (event.type === 'pointerMove') {
+      movingYardItem = { ...movingYardItem, position };
+      return;
+    }
+    const { itemId } = movingYardItem;
+    movingYardItem = null;
+    run({ type: 'moveYardItem', itemId, position });
   };
 
   /** Where an outdoor point lands: on a nearby yard point or house corner, else the 1 ft grid, and with Shift locked to 45° from the last corner. */
@@ -1267,9 +1448,17 @@ export function createEditor(options: EditorOptions = {}): Editor {
       } else if (movingSurface || (event.type === 'pointerDown' && event.target?.kind === 'surface')) {
         moveSurfaceEvent(event);
         notify();
+      } else if (movingYardItem || (event.type === 'pointerDown' && event.target?.kind === 'yardItem')) {
+        moveYardItemEvent(event);
+        notify();
       } else {
         dragSelectedWall(event);
       }
+      return;
+    }
+    if (activeTool === 'terrain') {
+      terrainEvent(event);
+      notify();
       return;
     }
     if (activeTool === 'surface' && !query.yardShown()) {
@@ -1304,6 +1493,33 @@ export function createEditor(options: EditorOptions = {}): Editor {
       }
     }
     notify();
+  };
+
+  /**
+   * Sculpting with the Terrain tool: the stroke shows as the pointer drags
+   * and is one undo step, committed when it is released.
+   */
+  const terrainEvent = (event: Exclude<ToolEvent, { type: 'click' }>) => {
+    if (!query.yardShown()) return;
+    const extent = terrainExtent(state.project.site);
+    switch (event.type) {
+      case 'pointerDown':
+        brushHover = event.point;
+        stroke = { path: [event.point], state: startStroke(activePlan().yard.terrain, terrainBrush, brushSize, extent, event.point) };
+        break;
+      case 'pointerMove':
+        brushHover = event.point;
+        if (stroke) stroke = { path: [...stroke.path, event.point], state: extendStroke(stroke.state, event.point) };
+        break;
+      case 'pointerUp': {
+        if (!stroke) return;
+        const path = [...stroke.path, event.point];
+        const brush = stroke.state.brush;
+        stroke = null;
+        run({ type: 'brushTerrain', brush, size: brushSize, path });
+        break;
+      }
+    }
   };
 
   /** Slides the selected wall sideways with the pointer, in grid steps, previewing until release. */
@@ -1394,9 +1610,29 @@ export function createEditor(options: EditorOptions = {}): Editor {
     notify();
   };
 
+  /** A tree's canopy width or height, or a raised bed's width or length. */
+  const typeYardItemSize = (field: keyof typeof YARD_SIZE_FIELDS, text: string) => {
+    const selection = state.selection;
+    if (selection?.kind !== 'yardItem') return;
+    const item = activePlan().yard.items.find((i) => i.id === selection.id);
+    const { size, kind, max } = YARD_SIZE_FIELDS[field];
+    if (!item || catalogEntry(item.catalogId)?.yardKind !== kind) return;
+    sizeEdit = { field, text, error: null };
+    preview = null;
+    const feet = parseLength(text);
+    if (feet === null) sizeEdit.error = NOT_A_SIZE;
+    else if (!fitsYardItem(feet, max)) sizeEdit.error = SIZE_DOES_NOT_FIT;
+    else {
+      const next = applyCommand(state, { type: 'setYardItemSize', itemId: item.id, [size]: feet }, newId);
+      if (next !== state) preview = { project: next.project, movingWalls: [] };
+    }
+    notify();
+  };
+
   const typeSize = (field: SizeField, text: string) => {
     if (field === 'pathWidth') return typePathWidth(text);
     if (field === 'ceilingHeight') return typeCeilingHeight(text);
+    if (isYardSizeField(field)) return typeYardItemSize(field, text);
     if (field === 'stairWidth') return typeStairWidth(text);
     if (field === 'itemWidth') return typeItemWidth(text);
     const selection = state.selection;
@@ -1439,6 +1675,8 @@ export function createEditor(options: EditorOptions = {}): Editor {
     moving = null;
     movingOpening = null;
     movingSurface = null;
+    stroke = null;
+    movingYardItem = null;
     notify();
   };
 
@@ -1456,6 +1694,8 @@ export function createEditor(options: EditorOptions = {}): Editor {
     placingOpening = null;
     movingOpening = null;
     movingSurface = null;
+    stroke = null;
+    movingYardItem = null;
     wallDrag = null;
     sizeEdit = null;
     preview = null;
@@ -1472,8 +1712,10 @@ export function createEditor(options: EditorOptions = {}): Editor {
       // Choosing a tab always starts from Select, even the tab the user is already in.
       const changed = switchTool('select') || next !== mode;
       mode = next;
-      // A surface can't stay selected once the Yard tab is left.
-      if (next !== 'yard' && state.selection?.kind === 'surface') state = { ...state, selection: null };
+      // Yard things can't stay selected once the Yard tab is left.
+      if (next !== 'yard' && (state.selection?.kind === 'surface' || state.selection?.kind === 'yardItem')) {
+        state = { ...state, selection: null };
+      }
       if (changed) notify();
     },
     selectTool(tool) {
@@ -1505,6 +1747,17 @@ export function createEditor(options: EditorOptions = {}): Editor {
       justThisWall = on;
       notify();
     },
+    setTerrainBrush(brush) {
+      if (!BRUSH_KINDS.includes(brush) || brush === terrainBrush) return;
+      terrainBrush = brush;
+      notify();
+    },
+    setBrushSize(feet) {
+      const size = clampBrushSize(feet);
+      if (!Number.isFinite(size) || size === brushSize) return;
+      brushSize = size;
+      notify();
+    },
     setSatelliteShown(on) {
       if (on === satelliteShown || query.groundImage() === null) return;
       satelliteShown = on;
@@ -1521,6 +1774,8 @@ export function createEditor(options: EditorOptions = {}): Editor {
       moving = null;
       movingOpening = null;
       movingSurface = null;
+      stroke = null;
+      movingYardItem = null;
       wallDrag = null;
       sizeEdit = null;
       preview = null;
@@ -1539,8 +1794,14 @@ export function createEditor(options: EditorOptions = {}): Editor {
         notify();
         return;
       }
-      if (moving || state.selection?.kind !== 'item') return;
-      if (run({ type: 'rotateItem', itemId: state.selection.id, byDeg })) notify();
+      if (moving || movingYardItem) return;
+      const selection = state.selection;
+      if (selection?.kind === 'yardItem') {
+        if (run({ type: 'rotateYardItem', itemId: selection.id, byDeg })) notify();
+        return;
+      }
+      if (selection?.kind !== 'item') return;
+      if (run({ type: 'rotateItem', itemId: selection.id, byDeg })) notify();
     },
     toolEvent,
     typeValue(text) {
@@ -1606,6 +1867,8 @@ export function createEditor(options: EditorOptions = {}): Editor {
       moving = null;
       movingOpening = null;
       movingSurface = null;
+      stroke = null;
+      movingYardItem = null;
       sinkTarget = null;
       dropClickPending = false;
       sizeEdit = null;
@@ -1681,7 +1944,9 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
               ? { type: 'deleteOpening', openingId: selection.id }
               : selection.kind === 'surface'
                 ? { type: 'deleteSurface', surfaceId: selection.id }
-                : { type: 'deleteItem', itemId: selection.id },
+                : selection.kind === 'yardItem'
+                  ? { type: 'deleteYardItem', itemId: selection.id }
+                  : { type: 'deleteItem', itemId: selection.id },
         newId,
       );
       return next === state ? state : { ...next, selection: null };
@@ -1829,6 +2094,30 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
       return withProject(editYard(project, (yard) => sendSurfaceToBack(yard, command.surfaceId)));
     case 'deleteSurface':
       return withProject(editYard(project, (yard) => removeSurface(yard, command.surfaceId)));
+    case 'brushTerrain': {
+      const extent = terrainExtent(project.site);
+      return withProject(
+        editYard(project, (yard) => {
+          const terrain = brushTerrain(yard.terrain, command.brush, command.size, extent, command.path);
+          return terrain === yard.terrain ? yard : { ...yard, terrain };
+        }),
+      );
+    }
+    case 'placeYardItem': {
+      const entry = catalogEntry(command.catalogId);
+      const item = entry && newYardItem(entry, command.itemId ?? newId(), command.position, command.rotationDeg);
+      return item ? withProject(editYard(project, (yard) => addYardItem(yard, item))) : state;
+    }
+    case 'moveYardItem':
+      return withProject(editYard(project, (yard) => moveYardItem(yard, command.itemId, command.position)));
+    case 'rotateYardItem':
+      return withProject(editYard(project, (yard) => rotateYardItem(yard, command.itemId, command.byDeg)));
+    case 'setYardItemSize': {
+      const { type: _, itemId, ...change } = command;
+      return withProject(editYard(project, (yard) => resizeYardItemIn(yard, itemId, change)));
+    }
+    case 'deleteYardItem':
+      return withProject(editYard(project, (yard) => removeYardItem(yard, command.itemId)));
     case 'duplicatePlan':
       return withProject(duplicatePlan(project, command.planId, newId));
     case 'deletePlan':
@@ -2031,6 +2320,8 @@ function selectionOf(target: HitTarget, yardSelectable: boolean): Selection | nu
       return { kind: 'opening', id: target.openingId };
     case 'surface':
       return yardSelectable ? { kind: 'surface', id: target.surfaceId } : null;
+    case 'yardItem':
+      return yardSelectable ? { kind: 'yardItem', id: target.itemId } : null;
     case 'ground':
       return null;
   }
@@ -2038,6 +2329,22 @@ function selectionOf(target: HitTarget, yardSelectable: boolean): Selection | nu
 
 /** The selection as the side panel shows it, or null if it is no longer on the level. */
 function selectionView(level: Level, selection: Selection, rise: number, yard: Yard): SelectionView | null {
+  if (selection.kind === 'yardItem') {
+    const item = yard.items.find((i) => i.id === selection.id);
+    const view = item && itemView(item);
+    const kind = item && catalogEntry(item.catalogId)?.yardKind;
+    if (!view || !kind) return null;
+    return {
+      kind: 'yardItem',
+      id: view.itemId,
+      name: view.name,
+      shape: kind,
+      size: `${formatLength(view.width)} × ${formatLength(view.depth)}`,
+      width: formatLength(view.width),
+      length: kind === 'bed' ? formatLength(view.depth) : null,
+      height: formatLength(view.height),
+    };
+  }
   if (selection.kind === 'surface') {
     const view = surfaceViews(yard).find((v) => v.surfaceId === selection.id);
     if (!view) return null;

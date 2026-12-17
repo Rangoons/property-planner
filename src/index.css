@@ -787,3 +787,11 @@ button.primary {
 .side-panel-swatch-grid .swatch {
   width: auto;
 }
+
+.terrain-brushes {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  min-width: 220px;
+}

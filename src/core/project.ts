@@ -1,4 +1,5 @@
 import { nanoid } from 'nanoid';
+import { flatTerrain } from './terrain';
 import { SCHEMA_VERSION, type Id, type Level, type Plan, type Project, type SwatchId } from './model';
 
 export type IdGenerator = () => Id;
@@ -25,7 +26,7 @@ export function newProject(newId: IdGenerator = nanoid): Project {
     name: 'Today',
     levels: [ground],
     groundLevelId: ground.id,
-    yard: { surfaces: [] },
+    yard: { surfaces: [], items: [], terrain: flatTerrain() },
   };
   return {
     schemaVersion: SCHEMA_VERSION,

@@ -1,5 +1,6 @@
 import {
   createEditor,
+  type BrushKind,
   type Command,
   type Editor,
   modeOfItem,
@@ -20,6 +21,10 @@ export type SessionStep =
   | { tool: ToolEvent }
   /** Clicking a tab in the bottom panel. */
   | { mode: Mode }
+  /** Choosing a brush for the Terrain tool, in the Yard tab. */
+  | { terrainBrush: BrushKind }
+  /** Dragging the brush size slider (feet across). */
+  | { brushSize: number }
   | { selectTool: ToolName }
   | { typed: string }
   | { pickSwatch: string }
@@ -64,6 +69,11 @@ function playStep(editor: Editor, step: SessionStep): void {
   else if ('size' in step) editor.typeSize(step.size, step.typed);
   else if ('tool' in step) editor.toolEvent(step.tool);
   else if ('mode' in step) editor.setMode(step.mode);
+  else if ('terrainBrush' in step) {
+    openTabFor(editor, 'yard');
+    editor.setTerrainBrush(step.terrainBrush);
+  }
+  else if ('brushSize' in step) editor.setBrushSize(step.brushSize);
   else if ('selectTool' in step) {
     openTabFor(editor, modeOfTool(step.selectTool));
     editor.selectTool(step.selectTool);
@@ -181,7 +191,41 @@ export function dragSurface(surfaceId: string, from: Vec2, to: Vec2): SessionSte
   ];
 }
 
-/** Picking a catalog item and dragging it in to drop at `at`. */
+/**
+ * Opening the Yard tab, choosing the Terrain tool with a brush and size, and
+ * sculpting one stroke: pressing at the first point, moving through the
+ * rest, and releasing at the last.
+ */
+export function brushTerrain(brush: BrushKind, size: number, path: Vec2[]): SessionStep[] {
+  const [first, ...rest] = path;
+  if (!first) return [];
+  const last = rest[rest.length - 1] ?? first;
+  return [
+    { selectTool: 'terrain' },
+    { terrainBrush: brush },
+    { brushSize: size },
+    { tool: { type: 'pointerDown', point: first } },
+    ...rest.map((point): SessionStep => ({ tool: { type: 'pointerMove', point } })),
+    { tool: { type: 'pointerUp', point: last } },
+  ];
+}
+
+/** In the Yard tab, clicking a tree or raised bed with the Select tool. */
+export function selectYardItem(itemId: string): SessionStep[] {
+  return [{ mode: 'yard' }, click({ kind: 'yardItem', itemId })];
+}
+
+/** In the Yard tab, grabbing a tree or raised bed at `from` with the Select tool and dropping it with the pointer at `to`. */
+export function dragYardItem(itemId: string, from: Vec2, to: Vec2): SessionStep[] {
+  return [
+    { mode: 'yard' },
+    { tool: { type: 'pointerDown', point: from, target: { kind: 'yardItem', itemId } } },
+    { tool: { type: 'pointerMove', point: to } },
+    { tool: { type: 'pointerUp', point: to } },
+  ];
+}
+
+/** Picking a catalog item (a yard item too: its tab opens first) and dragging it in to drop at `at`. */
 export function placeItem(catalogId: string, at: Vec2): SessionStep[] {
   return [
     { pickItem: catalogId },

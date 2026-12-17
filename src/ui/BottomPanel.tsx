@@ -1,11 +1,11 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { catalogCategory, catalogEntry, openingCatalog, type CatalogCategory, type OpeningEntry } from '../core/catalog';
-import { MODES, STAIRS_NEED_LEVEL_ABOVE, type Mode, type ToolName } from '../core/editor';
+import { BRUSH_KINDS, BRUSH_NAMES, MAX_BRUSH_SIZE, MIN_BRUSH_SIZE, MODES, STAIRS_NEED_LEVEL_ABOVE, type Mode, type ToolName } from '../core/editor';
 import { STAIRS_ID } from '../core/stairs';
 import { MAX_PATH_WIDTH, MIN_PATH_WIDTH } from '../core/yard';
 import { BACKSPLASHES, FLOORS, PAINT, SIDING, SURFACES, type SwatchSet } from '../core/swatches';
 import { formatLength, parseLength } from '../core/units';
-import { pickItem, selectTool, setMode, setPathWidth, setSurfaceKind, useEditorQuery } from '../store';
+import { pickItem, selectTool, setBrushSize, setMode, setPathWidth, setSurfaceKind, setTerrainBrush, useEditorQuery } from '../store';
 import { ItemThumbnail } from './ItemThumbnail';
 import { OpeningThumbnail } from './OpeningThumbnail';
 import { SwatchPicker } from './SwatchPicker';
@@ -19,7 +19,7 @@ const OPENING_GROUPS: { label: string; entries: OpeningEntry[] }[] = [
 ];
 
 type SwatchCategory = 'paint' | 'floor' | 'siding' | 'backsplash';
-type DecorateCategory = SwatchCategory | Exclude<CatalogCategory, 'stairs'>;
+type DecorateCategory = SwatchCategory | Exclude<CatalogCategory, 'stairs' | 'yard'>;
 
 /** The Decorate catalog's categories. */
 const DECORATE_CATEGORIES: readonly { id: DecorateCategory; name: string }[] = [
@@ -65,13 +65,24 @@ const BUILD_TOOLS: { tool: ToolName; label: string; icon: ReactNode }[] = [
 const MODE_NAMES: Record<Mode, string> = { build: 'Build', decorate: 'Decorate', yard: 'Yard' };
 
 /** The Yard tab's tools. */
-const YARD_TOOLS: { tool: ToolName; label: string; icon: ReactNode }[] = [
+const YARD_TOOLS: { tool: ToolName; label: string; hint: string; icon: ReactNode }[] = [
   {
     tool: 'surface',
     label: 'Surface',
+    hint: 'Drag a rectangle, or click out a shape or path, on the ground',
     icon: (
       <svg viewBox="0 0 48 48" aria-hidden="true">
         <rect x="6" y="12" width="36" height="24" rx="1" fill="#a39d92" stroke="#55606a" strokeWidth="3" />
+      </svg>
+    ),
+  },
+  {
+    tool: 'terrain',
+    label: 'Terrain',
+    hint: 'Drag over the ground to raise or lower it',
+    icon: (
+      <svg viewBox="0 0 48 48" aria-hidden="true">
+        <path d="M4 36 C14 36 16 14 26 14 C36 14 36 36 44 36 Z" fill="#8ea36b" stroke="#55606a" strokeWidth="3" strokeLinejoin="round" />
       </svg>
     ),
   },
@@ -213,13 +224,13 @@ export function BottomPanel() {
           ))}
         {mode === 'yard' && (
           <>
-            {YARD_TOOLS.map(({ tool, label, icon }) => (
+            {YARD_TOOLS.map(({ tool, label, hint, icon }) => (
               <button
                 key={tool}
                 type="button"
                 className={`catalog-item${activeTool === tool ? ' active' : ''}`}
                 aria-pressed={activeTool === tool}
-                title="Drag a rectangle, or click out a shape or path, on the ground"
+                title={hint}
                 onClick={() => selectTool(activeTool === tool ? 'select' : tool)}
               >
                 {icon}
@@ -227,7 +238,32 @@ export function BottomPanel() {
               </button>
             ))}
             {activeTool === 'surface' && <SurfaceOptions />}
-            <SwatchPicker set={SURFACES} />
+            {activeTool === 'terrain' && <TerrainBrushes />}
+            {(
+              <>
+                <SwatchPicker set={SURFACES} />
+                <h3 className="catalog-category">Trees and beds</h3>
+                <div className="catalog-items">
+                  {catalogCategory('yard').map((entry) => (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      className={`catalog-item${placing === entry.id ? ' active' : ''}`}
+                      aria-pressed={placing === entry.id}
+                      title={`Drag a ${entry.name.toLowerCase()} onto the ground`}
+                      onPointerDown={(e) => {
+                        if (e.button !== 0) return;
+                        e.preventDefault();
+                        pickItem(entry.id);
+                      }}
+                    >
+                      <ItemThumbnail entry={entry} />
+                      <span>{entry.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
           </>
         )}
         {mode === 'decorate' && (
@@ -282,5 +318,33 @@ export function BottomPanel() {
         )}
       </div>
     </footer>
+  );
+}
+
+/** The Terrain tool's brushes and the slider for how wide they are. */
+function TerrainBrushes() {
+  const brush = useEditorQuery((q) => q.terrainBrush());
+  const size = useEditorQuery((q) => q.brushSize());
+  return (
+    <div className="terrain-brushes">
+      <div className="catalog-items">
+        {BRUSH_KINDS.map((kind) => (
+          <button
+            key={kind}
+            type="button"
+            className={`catalog-item${brush === kind ? ' active' : ''}`}
+            aria-pressed={brush === kind}
+            onClick={() => setTerrainBrush(kind)}
+          >
+            <span>{BRUSH_NAMES[kind]}</span>
+          </button>
+        ))}
+      </div>
+      <label className="field">
+        <span>Brush size</span>
+        <input type="range" min={MIN_BRUSH_SIZE} max={MAX_BRUSH_SIZE} step={1} value={size} onChange={(e) => setBrushSize(Number(e.target.value))} />
+        <span className="rotation-value">{size} ft</span>
+      </label>
+    </div>
   );
 }
