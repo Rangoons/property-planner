@@ -28,3 +28,6 @@ Siding textures:
 | siding-lap.jpg | [Exterior Wall Cladding 03](https://polyhaven.com/a/exterior_wall_cladding_03), Poly Haven, CC0; desaturated and lightened so swatches can tint it | Charlotte Baglioni |
 | white-stucco.jpg | [White Stucco](https://polyhaven.com/a/white_stucco), Poly Haven, CC0; desaturated and lightened | Amal Kumar |
 | siding-board-and-batten.jpg | Drawn for this app with an ffmpeg `geq` filter (1 ft boards, battens over the joints, 4 ft square); CC0 | Property Planner |
+| backsplash-subway.jpg | Drawn for this app with an ffmpeg `geq` filter (3" × 6" subway tile in running bond, 1 ft square); CC0 | Property Planner |
+| backsplash-zellige.jpg | Drawn for this app with an ffmpeg `geq` filter (3" square tiles, each a slightly different shade, 1 ft square); CC0 | Property Planner |
+| backsplash-marble.jpg | Drawn for this app with an ffmpeg `geq` filter (soft gray veins, 4 ft square); CC0 | Property Planner |

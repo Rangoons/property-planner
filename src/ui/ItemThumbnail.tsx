@@ -7,11 +7,11 @@ const MARGIN = 4;
 
 /**
  * A catalog item drawn from the same parts as its 3D model: seen from
- * above with its front at the bottom, or for kitchen cabinets, from the
- * front, where their doors show.
+ * above with its front at the bottom, or for kitchen cabinets and
+ * appliances, from the front, where their doors show. Sinks are seen from above.
  */
 export function ItemThumbnail({ entry }: { entry: CatalogEntry }) {
-  const front = entry.category === 'kitchen';
+  const front = (entry.category === 'kitchen' || entry.category === 'appliance') && !entry.sink;
   const { width, depth, height } = entry.defaultSize;
   // The picture's across (u) and up (v) sizes, in feet.
   const [uSize, vSize] = front ? [width, height] : [width, depth];

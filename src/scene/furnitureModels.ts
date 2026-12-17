@@ -2,11 +2,30 @@
 // (SPEC.md §5). Shared by the 3D items and the catalog thumbnails.
 
 import { DEFAULT_CABINET_LOOK, HARDWARE_FINISHES, type CabinetLook, type DoorStyle, type HardwareStyle } from '../core/cabinetLooks';
-import { catalogEntry, type ItemSize } from '../core/catalog';
+import { APPLIANCE_FINISH, catalogEntry, COUNTERTOP_THICKNESS, type ItemSize } from '../core/catalog';
+import type { SinkView } from '../core/sinks';
 import { swatchById } from '../core/swatches';
 
 /** Which color a part takes: from one of the item's options, or a fixed one. */
-export type PartMaterial = 'fabric' | 'wood' | 'color' | 'bedding' | 'metal' | 'carcass' | 'door' | 'toeKick' | 'hardware' | 'glass';
+export type PartMaterial =
+  | 'fabric'
+  | 'wood'
+  | 'color'
+  | 'bedding'
+  | 'metal'
+  | 'carcass'
+  | 'door'
+  | 'toeKick'
+  | 'hardware'
+  | 'glass'
+  /** An appliance's stainless, black or white. */
+  | 'finish'
+  /** Black glass: cooktops and oven and microwave windows. */
+  | 'darkGlass'
+  /** Cast-iron grates and burners. */
+  | 'grate'
+  /** A sink's stainless basin. */
+  | 'basin';
 
 /**
  * One shape, as fractions of the item's size. x runs across the width
@@ -111,15 +130,28 @@ const MODELS: Record<string, Part[]> = {
   'furniture.rug': [box([-0.5, 0.5], [-0.5, 0.5], [0, 1], 'color')],
   // For a 9' ceiling; placed stairs draw their own steps (see stairParts).
   'stairs.straight': stairParts(16),
+  'sink.single': sinkThumbnail(1),
+  'sink.double': sinkThumbnail(2),
 };
 
 /** A plain box the item's size, for anything without a model. */
 const FALLBACK: Part[] = [box([-0.5, 0.5], [-0.5, 0.5], [0, 1], 'wood')];
 
-/** The parts of an item's model; cabinets are laid out for their size and drawn in their look. */
-export function modelParts(catalogId: string, size?: ItemSize, look: CabinetLook = DEFAULT_CABINET_LOOK): Part[] {
+/**
+ * The parts of an item's model. Cabinets, and appliances built into one,
+ * are laid out for their size and drawn in their look; a sink base draws
+ * the sink in it, with the faucet in the cabinet's hardware finish.
+ */
+export function modelParts(catalogId: string, size?: ItemSize, look: CabinetLook = DEFAULT_CABINET_LOOK, sink?: SinkView): Part[] {
   const kind = catalogId.startsWith('cabinet.') ? catalogId.slice('cabinet.'.length) : null;
+  if (kind && size && sink) {
+    const [carcass, ...rest] = cabinetParts(kind, size, look);
+    return [...openTop(carcass!, size, sink), ...rest, ...sinkParts(size, sink)];
+  }
   if (kind && size) return cabinetParts(kind, size, look);
+  const sized = size ?? catalogEntry(catalogId)?.defaultSize;
+  const appliance = sized && applianceParts(catalogId, sized, look);
+  if (appliance) return appliance;
   return MODELS[catalogId] ?? FALLBACK;
 }
 
@@ -193,6 +225,15 @@ function cabinetFronts(kind: string, size: ItemSize): { fronts: Front[]; toeKick
     }
     case 'upper':
       return { fronts: doors(0, width, [0, height]), toeKick: false, pullHigh: false };
+    case 'wall-oven': {
+      // Doors above and below the oven (see applianceParts).
+      const [ovenBottom, ovenTop] = wallOvenSpan(size);
+      return {
+        fronts: [...doors(0, width, [ovenTop, height]), ...doors(0, width, [bottom, ovenBottom])],
+        toeKick: true,
+        pullHigh: true,
+      };
+    }
     default:
       // Base and corner base: a drawer over doors.
       return {
@@ -275,11 +316,14 @@ function cabinetParts(kind: string, size: ItemSize, look: CabinetLook): Part[] {
   return parts;
 }
 
-const FIXED_COLORS: Record<'bedding' | 'metal' | 'toeKick' | 'glass', string> = {
+const FIXED_COLORS: Record<'bedding' | 'metal' | 'toeKick' | 'glass' | 'darkGlass' | 'grate' | 'basin', string> = {
   bedding: '#f4f2ee',
   metal: '#3a3a3a',
   toeKick: '#4a4642',
   glass: '#c9d8dc',
+  darkGlass: '#17191b',
+  grate: '#2b2b2b',
+  basin: '#b8bbbd',
 };
 
 /** Mixes an sRGB hex color toward black by `amount` (0 to 1). */
@@ -317,7 +361,23 @@ export interface PartSurface {
   opacity: number;
 }
 
-export function partSurface(material: PartMaterial, look: CabinetLook = DEFAULT_CABINET_LOOK): PartSurface {
+/** How each appliance finish reflects light. */
+const FINISH_SURFACES: Record<string, { roughness: number; metalness: number }> = {
+  'finish.stainless': { roughness: 0.35, metalness: 0.85 },
+  'finish.black': { roughness: 0.3, metalness: 0.3 },
+  'finish.white': { roughness: 0.25, metalness: 0 },
+};
+
+export function partSurface(
+  material: PartMaterial,
+  look: CabinetLook = DEFAULT_CABINET_LOOK,
+  options: Record<string, string> = {},
+): PartSurface {
+  if (material === 'finish') {
+    return { ...(FINISH_SURFACES[options[APPLIANCE_FINISH] ?? 'finish.stainless'] ?? FINISH_SURFACES['finish.stainless']!), opacity: 1 };
+  }
+  if (material === 'basin') return { roughness: 0.3, metalness: 0.85, opacity: 1 };
+  if (material === 'darkGlass') return { roughness: 0.08, metalness: 0.1, opacity: 1 };
   if (material === 'hardware') {
     const finish = hardwareFinish(look);
     return { roughness: finish.roughness, metalness: finish.metalness, opacity: 1 };
@@ -327,4 +387,198 @@ export function partSurface(material: PartMaterial, look: CabinetLook = DEFAULT_
     return { roughness: swatchById(look.color)?.roughness ?? 0.5, metalness: 0, opacity: 1 };
   }
   return { roughness: 0.8, metalness: 0, opacity: 1 };
+}
+
+/** Boxes and cylinders given in feet: x from the item's center, y from its center (front negative), z up from its bottom. */
+function feetParts(size: ItemSize) {
+  const fx = (x: number) => x / size.width;
+  const fy = (y: number) => y / size.depth;
+  const fz = (z: number) => z / size.height;
+  const part =
+    (shape: Part['shape']) =>
+    ([x0, x1]: [number, number], [y0, y1]: [number, number], [z0, z1]: [number, number], material: PartMaterial): Part => ({
+      shape,
+      x: [fx(x0), fx(x1)],
+      y: [fy(y0), fy(y1)],
+      z: [fz(z0), fz(z1)],
+      material,
+    });
+  return { box: part('box'), cylinder: part('cylinder') };
+}
+
+// Sinks (SPEC.md §4.6): undermount basins under the countertop's cutout, and a faucet behind them.
+
+const BASIN_WALL = 0.5 * INCH;
+
+/** A sink base's box, open at the top where the basins go down into it. */
+function openTop(carcass: Part, size: ItemSize, sink: SinkView): Part[] {
+  const top = size.height + COUNTERTOP_THICKNESS;
+  const below = (top - sink.basinDepth - BASIN_WALL) / size.height;
+  const [hx, hy] = [sink.width / 2 / size.width + BASIN_WALL / size.width, sink.depth / 2 / size.depth + BASIN_WALL / size.depth];
+  const [x0, x1] = carcass.x;
+  const [y0, y1] = carcass.y;
+  const z: [number, number] = [below, carcass.z[1]];
+  return [
+    { ...carcass, z: [carcass.z[0], below] },
+    { ...carcass, x: [x0, -hx], z },
+    { ...carcass, x: [hx, x1], z },
+    { ...carcass, x: [-hx, hx], y: [y0, -hy], z },
+    { ...carcass, x: [-hx, hx], y: [hy, y1], z },
+  ];
+}
+
+function sinkParts(size: ItemSize, sink: SinkView): Part[] {
+  const { box, cylinder } = feetParts(size);
+  const top = size.height + COUNTERTOP_THICKNESS;
+  const floor = top - sink.basinDepth;
+  const [hw, hd] = [sink.width / 2, sink.depth / 2];
+  const parts: Part[] = [];
+  // Each basin: a floor and four walls, open at the top.
+  const basinWidth = (sink.width - (sink.basins - 1) * BASIN_WALL) / sink.basins;
+  for (let i = 0; i < sink.basins; i++) {
+    const x0 = -hw + i * (basinWidth + BASIN_WALL);
+    const x1 = x0 + basinWidth;
+    parts.push(
+      box([x0, x1], [-hd, hd], [floor - BASIN_WALL, floor], 'basin'),
+      box([x0 - BASIN_WALL, x0], [-hd, hd], [floor - BASIN_WALL, top - 0.01], 'basin'),
+      box([x1, x1 + BASIN_WALL], [-hd, hd], [floor - BASIN_WALL, top - 0.01], 'basin'),
+      box([x0, x1], [-hd - BASIN_WALL, -hd], [floor - BASIN_WALL, top - 0.01], 'basin'),
+      box([x0, x1], [hd, hd + BASIN_WALL], [floor - BASIN_WALL, top - 0.01], 'basin'),
+    );
+  }
+  // A gooseneck faucet behind the middle of the sink.
+  const y = hd + 2 * INCH;
+  const stem = 1.25 * INCH;
+  const reach = 8 * INCH;
+  parts.push(
+    cylinder([-1.25 * INCH, 1.25 * INCH], [y - 1.25 * INCH, y + 1.25 * INCH], [top, top + 1 * INCH], 'hardware'),
+    cylinder([-stem / 2, stem / 2], [y - stem / 2, y + stem / 2], [top, top + 14 * INCH], 'hardware'),
+    box([-stem / 2, stem / 2], [y - reach, y + stem / 2], [top + 13 * INCH, top + 14 * INCH], 'hardware'),
+    box([-stem / 2, stem / 2], [y - reach, y - reach + stem], [top + 10 * INCH, top + 14 * INCH], 'hardware'),
+    box([1.75 * INCH, 2.25 * INCH], [y - 0.5 * INCH, y + 3 * INCH], [top + 6 * INCH, top + 6.5 * INCH], 'hardware'),
+  );
+  return parts;
+}
+
+/** A sink on its own, for the catalog: its cutout seen from above, with the basins in it. */
+function sinkThumbnail(basins: number): Part[] {
+  const gap = 0.04;
+  const width = (0.84 - (basins - 1) * gap) / basins;
+  return [
+    box([-0.5, 0.5], [-0.5, 0.5], [0, 0.5], 'basin'),
+    ...Array.from({ length: basins }, (_, i): Part => {
+      const x0 = -0.42 + i * (width + gap);
+      return box([x0, x0 + width], [-0.4, 0.4], [0.5, 1], 'grate');
+    }),
+  ];
+}
+
+// Appliances (SPEC.md §4.6): simple shapes in their finish.
+
+function applianceParts(catalogId: string, size: ItemSize, look: CabinetLook): Part[] | null {
+  const { box, cylinder } = feetParts(size);
+  const [hw, hd, h] = [size.width / 2, size.depth / 2, size.height];
+  const front = -hd;
+  /** A bar handle standing off a front at `y`, `length` long, across or upright. */
+  const handle = (x: number, z: number, length: number, upright: boolean, y = front): Part =>
+    upright
+      ? box([x - 0.375 * INCH, x + 0.375 * INCH], [y - 1.5 * INCH, y - 0.75 * INCH], [z - length / 2, z + length / 2], 'finish')
+      : box([x - length / 2, x + length / 2], [y - 1.5 * INCH, y - 0.75 * INCH], [z - 0.375 * INCH, z + 0.375 * INCH], 'finish');
+  const gap = 0.25 * INCH;
+  switch (catalogId) {
+    case 'appliance.refrigerator': {
+      // French doors over a freezer drawer.
+      const drawerTop = h * 0.32;
+      return [
+        box([-hw, hw], [front + 1 * INCH, hd], [TOE_KICK_HEIGHT, h], 'finish'),
+        box([-hw, hw], [front + 3 * INCH, hd], [0, TOE_KICK_HEIGHT], 'toeKick'),
+        box([-hw, hw], [front, front + 1 * INCH], [TOE_KICK_HEIGHT, drawerTop - gap], 'finish'),
+        box([-hw, -gap], [front, front + 1 * INCH], [drawerTop, h], 'finish'),
+        box([gap, hw], [front, front + 1 * INCH], [drawerTop, h], 'finish'),
+        handle(-2 * INCH, drawerTop + (h - drawerTop) / 2, 24 * INCH, true),
+        handle(2 * INCH, drawerTop + (h - drawerTop) / 2, 24 * INCH, true),
+        handle(0, drawerTop - 3 * INCH, 20 * INCH, false),
+      ];
+    }
+    case 'appliance.range': {
+      // An oven under a cooktop with four grates, and a backguard with the knobs.
+      const top = h;
+      const ovenTop = h - 6 * INCH;
+      const parts = [
+        box([-hw, hw], [front + 1 * INCH, hd], [TOE_KICK_HEIGHT, top - 1 * INCH], 'finish'),
+        box([-hw, hw], [front + 3 * INCH, hd], [0, TOE_KICK_HEIGHT], 'toeKick'),
+        box([-hw + 1 * INCH, hw - 1 * INCH], [front, front + 1 * INCH], [10 * INCH, ovenTop], 'finish'),
+        box([-hw + 4 * INCH, hw - 4 * INCH], [front - 0.1 * INCH, front], [14 * INCH, ovenTop - 6 * INCH], 'darkGlass'),
+        handle(0, ovenTop - 2 * INCH, size.width - 6 * INCH, false),
+        box([-hw + 1 * INCH, hw - 1 * INCH], [front, front + 1 * INCH], [TOE_KICK_HEIGHT, 9.5 * INCH], 'finish'),
+        box([-hw, hw], [front, hd - 2 * INCH], [top - 1 * INCH, top], 'darkGlass'),
+        box([-hw, hw], [hd - 2 * INCH, hd], [top - 1 * INCH, top + 3 * INCH], 'finish'),
+      ];
+      for (const x of [-hw / 2, hw / 2]) {
+        for (const y of [front + (hd * 2 - 2 * INCH) * 0.28, front + (hd * 2 - 2 * INCH) * 0.72]) {
+          parts.push(cylinder([x - 3 * INCH, x + 3 * INCH], [y - 3 * INCH, y + 3 * INCH], [top, top + 0.75 * INCH], 'grate'));
+        }
+      }
+      for (let i = 0; i < 4; i++) {
+        const x = -hw + (size.width * (i + 0.5)) / 4;
+        parts.push(cylinder([x - 0.75 * INCH, x + 0.75 * INCH], [front + 1 * INCH - 1.5 * INCH, front + 1 * INCH], [ovenTop + 1.5 * INCH, ovenTop + 3 * INCH], 'grate'));
+      }
+      return parts;
+    }
+    case 'appliance.cooktop': {
+      // A base cabinet with a glass cooktop set on the countertop over it.
+      const top = h + COUNTERTOP_THICKNESS;
+      const parts = cabinetParts('base', size, look);
+      parts.push(box([-hw + 1 * INCH, hw - 1 * INCH], [front + 2 * INCH, hd - 3 * INCH], [top, top + 0.25 * INCH], 'darkGlass'));
+      for (const x of [-hw / 2, hw / 2]) {
+        for (const y of [front + hd * 0.6, hd * 0.4]) {
+          parts.push(cylinder([x - 3.5 * INCH, x + 3.5 * INCH], [y - 3.5 * INCH, y + 3.5 * INCH], [top + 0.25 * INCH, top + 0.3 * INCH], 'grate'));
+        }
+      }
+      return parts;
+    }
+    case 'appliance.wall-oven': {
+      // A tall cabinet with an oven set into it, its doors above and below.
+      const parts = cabinetParts('wall-oven', size, look);
+      const [ovenBottom, ovenTop] = wallOvenSpan(size);
+      parts.push(
+        box([-hw + 1 * INCH, hw - 1 * INCH], [front - 0.25 * INCH, front + DOOR_THICKNESS], [ovenBottom, ovenTop], 'finish'),
+        box([-hw + 4 * INCH, hw - 4 * INCH], [front - 0.35 * INCH, front - 0.25 * INCH], [ovenBottom + 4 * INCH, ovenTop - 9 * INCH], 'darkGlass'),
+        box([-hw + 4 * INCH, hw - 4 * INCH], [front - 0.35 * INCH, front - 0.25 * INCH], [ovenTop - 4 * INCH, ovenTop - 1.5 * INCH], 'darkGlass'),
+        handle(0, ovenTop - 6.5 * INCH, size.width - 8 * INCH, false, front - 0.25 * INCH),
+      );
+      return parts;
+    }
+    case 'appliance.dishwasher':
+      return [
+        box([-hw, hw], [front + 1 * INCH, hd], [TOE_KICK_HEIGHT, h], 'carcass'),
+        box([-hw, hw], [front + 3 * INCH, hd], [0, TOE_KICK_HEIGHT], 'toeKick'),
+        box([-hw + gap, hw - gap], [front, front + 1 * INCH], [TOE_KICK_HEIGHT, h - gap], 'finish'),
+        handle(0, h - 3 * INCH, size.width - 4 * INCH, false),
+      ];
+    case 'appliance.microwave':
+      return [
+        box([-hw, hw], [front, hd], [0, h], 'finish'),
+        box([-hw + 1.5 * INCH, hw - 8 * INCH], [front - 0.1 * INCH, front], [2 * INCH, h - 2 * INCH], 'darkGlass'),
+        box([hw - 7 * INCH, hw - 1.5 * INCH], [front - 0.1 * INCH, front], [2 * INCH, h - 2 * INCH], 'darkGlass'),
+        handle(hw - 8.75 * INCH, h / 2, h - 5 * INCH, true),
+      ];
+    case 'appliance.range-hood': {
+      // A canopy with a chimney up from it, against the wall.
+      const canopy = 6 * INCH;
+      return [
+        box([-hw, hw], [front, hd], [0, canopy * 0.5], 'finish'),
+        box([-hw + 2 * INCH, hw - 2 * INCH], [front + 3 * INCH, hd], [canopy * 0.5, canopy], 'finish'),
+        box([-5 * INCH, 5 * INCH], [hd - 10 * INCH, hd], [canopy, h], 'finish'),
+      ];
+    }
+    default:
+      return null;
+  }
+}
+
+/** Where a wall oven sits in its cabinet, in feet from the bottom: 30" tall, its top at about eye level. */
+function wallOvenSpan(size: ItemSize): [number, number] {
+  const top = Math.min(size.height - 12 * INCH, 60 * INCH);
+  return [top - 30 * INCH, top];
 }

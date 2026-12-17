@@ -1,7 +1,6 @@
 // Swatch sets (SPEC.md §4.5): the named colors and materials the pickers
 // offer. Static catalog data, not user data: the project stores only swatch
-// ids. Paint, floors, siding, countertops and cabinet colors live here; backsplash adds
-// its own set in the same shape.
+// ids. Paint, floors, siding, countertops, cabinet colors and backsplash.
 
 import type { SwatchId } from './model';
 
@@ -320,7 +319,50 @@ export const CABINET_COLORS: SwatchSet = {
   ],
 };
 
-export const SWATCH_SETS: readonly SwatchSet[] = [PAINT, FLOORS, SIDING, COUNTERTOPS, CABINET_COLORS];
+const backsplash = (slug: string, name: string, file: string, sizeFeet: number, tint: string, roughness: number): Swatch => ({
+  id: `backsplash.${slug}`,
+  name,
+  color: tint,
+  texture: { file, sizeFeet },
+  roughness,
+});
+
+/** Backsplash (SPEC.md §4.6): glazed tile and stone slabs. The textures are near white; each swatch's tint is its color. */
+export const BACKSPLASHES: SwatchSet = {
+  id: 'backsplash',
+  name: 'Backsplash',
+  groups: [
+    {
+      name: 'Subway tile',
+      swatches: [
+        backsplash('subway-white', 'White subway tile', 'backsplash-subway', 1, WHITE, 0.15),
+        backsplash('subway-gray', 'Gray subway tile', 'backsplash-subway', 1, '#c9c9c4', 0.15),
+        backsplash('subway-sage', 'Sage subway tile', 'backsplash-subway', 1, '#b4bfa6', 0.15),
+      ],
+    },
+    {
+      name: 'Zellige',
+      swatches: [
+        backsplash('zellige-white', 'Zellige', 'backsplash-zellige', 1, WHITE, 0.1),
+        backsplash('zellige-green', 'Green zellige', 'backsplash-zellige', 1, '#7f9a84', 0.1),
+        backsplash('zellige-blue', 'Blue zellige', 'backsplash-zellige', 1, '#7d97ad', 0.1),
+        backsplash('zellige-terracotta', 'Terracotta zellige', 'backsplash-zellige', 1, '#cf9a7c', 0.1),
+      ],
+    },
+    {
+      name: 'Stone slab',
+      swatches: [
+        backsplash('marble-slab', 'Marble slab', 'backsplash-marble', 4, WHITE, 0.2),
+        backsplash('soapstone-slab', 'Soapstone slab', 'backsplash-marble', 4, '#5a605e', 0.5),
+      ],
+    },
+  ],
+};
+
+export const SWATCH_SETS: readonly SwatchSet[] = [PAINT, FLOORS, SIDING, COUNTERTOPS, CABINET_COLORS, BACKSPLASHES];
+
+/** Backsplash on a wall face that was never given one: white subway tile. */
+export const DEFAULT_BACKSPLASH: SwatchId = 'backsplash.subway-white';
 
 /** Countertops whose run has no material chosen show this. */
 export const DEFAULT_COUNTERTOP: SwatchId = 'countertop.white-quartz';

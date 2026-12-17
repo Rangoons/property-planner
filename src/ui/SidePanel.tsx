@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { OPENING_CATALOG } from '../core/catalog';
+import { catalogCategory, catalogEntry, OPENING_CATALOG } from '../core/catalog';
+import { isSinkBase } from '../core/sinks';
 import type { SelectionView, SizeField, StairsView } from '../core/editor';
 import type { StairDirection } from '../core/stairs';
 import {
@@ -89,6 +90,8 @@ export function SidePanel() {
               </select>
             </label>
           )}
+          <ItemOptions itemId={selection.id} />
+          <SinkChoices itemId={selection.id} />
           <CabinetChoices key={selection.id} itemId={selection.id} />
           <RunChoices itemId={selection.id} />
           <div className="side-panel-row">
@@ -170,6 +173,66 @@ function CabinetChoices({ itemId }: { itemId: string }) {
         </button>
       )}
     </>
+  );
+}
+
+/** The selected item's catalog options, such as an appliance's finish. */
+function ItemOptions({ itemId }: { itemId: string }) {
+  const item = useEditorQuery((q) => q.items().find((i) => i.itemId === itemId), [itemId]);
+  const options = item ? (catalogEntry(item.catalogId)?.options ?? []) : [];
+  if (!item) return null;
+  return (
+    <>
+      {options.map((option) => (
+        <section key={option.id} className="side-panel-swatches" aria-label={option.name}>
+          <span>{option.name}</span>
+          <div className="side-panel-swatch-grid">
+            {option.choices.map((choice) => {
+              const chosen = (item.options[option.id] ?? option.default) === choice.id;
+              return (
+                <button
+                  key={choice.id}
+                  type="button"
+                  className={`swatch${chosen ? ' active' : ''}`}
+                  aria-pressed={chosen}
+                  title={choice.name}
+                  onClick={() => dispatch({ type: 'setItemOption', itemId, option: option.id, choice: choice.id })}
+                >
+                  <span className="swatch-chip" style={{ backgroundColor: choice.color }} />
+                  <span className="swatch-name">{choice.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      ))}
+    </>
+  );
+}
+
+const SINKS = catalogCategory('kitchen').filter((e) => e.sink);
+
+/** The sink in the selected sink base: none, single or double basin. Its faucet takes the hardware finish. */
+function SinkChoices({ itemId }: { itemId: string }) {
+  const item = useEditorQuery((q) => q.items().find((i) => i.itemId === itemId), [itemId]);
+  if (!item || !isSinkBase(item.catalogId)) return null;
+  const current = item.sink?.catalogId ?? null;
+  return (
+    <label className="side-panel-field">
+      <span>Sink</span>
+      <select
+        className="side-panel-size-input"
+        value={current ?? ''}
+        onChange={(e) => dispatch({ type: 'setSink', itemId, sink: e.target.value || null })}
+      >
+        <option value="">No sink</option>
+        {SINKS.map((sink) => (
+          <option key={sink.id} value={sink.id}>
+            {sink.name}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

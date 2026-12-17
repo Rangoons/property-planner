@@ -78,7 +78,7 @@ function ItemModel({
   const yaw = sceneYaw((item.rotationDeg * Math.PI) / 180);
   return (
     <group position={toScene(item.position, item.elevation)} rotation={[0, yaw, 0]}>
-      {(item.stairs ? stairParts(item.stairs.risers) : modelParts(item.catalogId, item, item.cabinetLook)).map((part, i) => {
+      {(item.stairs ? stairParts(item.stairs.risers) : modelParts(item.catalogId, item, item.cabinetLook, item.sink)).map((part, i) => {
         const width = (part.x[1] - part.x[0]) * item.width;
         const depth = (part.y[1] - part.y[0]) * item.depth;
         // Rugs and other thin parts still need a little thickness to draw.
@@ -89,7 +89,7 @@ function ItemModel({
         };
         // Lift flat parts a hair off the floor so they don't flicker against it.
         const bottom = part.z[0] * item.height + 0.015;
-        const surface = partSurface(part.material, item.cabinetLook);
+        const surface = partSurface(part.material, item.cabinetLook, item.options);
         const partOpacity = (ghost ? 0.6 : opacity) * surface.opacity;
         return (
           <mesh

@@ -6,6 +6,7 @@ import { catalogEntry, COUNTERTOP_THICKNESS, type RunRole } from './catalog';
 import { boxIn, footprintsTouch, fromFrame, unionBoxes, type Box, type Frame } from './footprints';
 import { againstWall, footprintOf, itemViews, type ItemView } from './items';
 import type { Id, Level, SwatchId, Vec2 } from './model';
+import { sinkCutout } from './sinks';
 import { DEFAULT_COUNTERTOP } from './swatches';
 
 /** Where per-run choices are kept on each item of the run. */
@@ -128,7 +129,8 @@ export function runOf(level: Level, itemId: Id): CabinetRun | undefined {
  * The countertops of the level: one over each continuous stretch of
  * cabinets that take a countertop, with a 1" overhang at their fronts. An
  * island's countertop also reaches past the back of its cabinets (those
- * facing the same way as its first) by the seating overhang.
+ * facing the same way as its first) by the seating overhang. Sinks are
+ * cut out of it.
  */
 export function countertops(level: Level): Countertop[] {
   return runsWithItems(level).flatMap(({ run, items }) => {
@@ -144,12 +146,17 @@ export function countertops(level: Level): Countertop[] {
         const inFrame = boxIn(frame, footprintOfBox(own, box));
         return inFrame ? [inFrame] : [];
       });
+      // Sinks are cut into the countertop.
+      const holes = stretch.flatMap(({ view }) => {
+        const hole = view.sink && boxIn(frame, sinkCutout(footprintOf(view), view.sink));
+        return hole ? [hole] : [];
+      });
       return {
         runId: run.id,
         material: run.countertop,
         bottom: Math.max(...stretch.map(({ view }) => view.elevation + view.height)),
         thickness: COUNTERTOP_THICKNESS,
-        pieces: unionBoxes(boxes).map((box) => pieceOf(frame, box)),
+        pieces: unionBoxes(boxes, holes).map((box) => pieceOf(frame, box)),
         itemIds: stretch.map((i) => i.view.itemId),
       };
     });

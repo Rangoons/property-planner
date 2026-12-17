@@ -2,7 +2,7 @@ import { Fragment, useState, type ReactNode } from 'react';
 import { catalogCategory, catalogEntry, openingCatalog, type CatalogCategory, type OpeningEntry } from '../core/catalog';
 import { STAIRS_NEED_LEVEL_ABOVE, type ToolName } from '../core/editor';
 import { STAIRS_ID } from '../core/stairs';
-import { FLOORS, PAINT, SIDING, type SwatchSet } from '../core/swatches';
+import { BACKSPLASHES, FLOORS, PAINT, SIDING, type SwatchSet } from '../core/swatches';
 import { pickItem, selectTool, useEditorQuery } from '../store';
 import { ItemThumbnail } from './ItemThumbnail';
 import { OpeningThumbnail } from './OpeningThumbnail';
@@ -18,7 +18,7 @@ const OPENING_GROUPS: { label: string; entries: OpeningEntry[] }[] = [
 
 type Mode = 'build' | 'decorate';
 
-type SwatchCategory = 'paint' | 'floor' | 'siding';
+type SwatchCategory = 'paint' | 'floor' | 'siding' | 'backsplash';
 type DecorateCategory = SwatchCategory | Exclude<CatalogCategory, 'stairs'>;
 
 /** The Decorate catalog's categories. */
@@ -27,6 +27,8 @@ const DECORATE_CATEGORIES: readonly { id: DecorateCategory; name: string }[] = [
   { id: 'floor', name: FLOORS.name },
   { id: 'siding', name: SIDING.name },
   { id: 'kitchen', name: 'Kitchen' },
+  { id: 'appliance', name: 'Appliances' },
+  { id: 'backsplash', name: BACKSPLASHES.name },
   { id: 'furniture', name: 'Furniture' },
 ];
 
@@ -34,6 +36,7 @@ const SWATCH_SETS: Record<SwatchCategory, SwatchSet> = {
   paint: PAINT,
   floor: FLOORS,
   siding: SIDING,
+  backsplash: BACKSPLASHES,
 };
 
 const isSwatchCategory = (category: DecorateCategory): category is SwatchCategory => category in SWATCH_SETS;
@@ -182,9 +185,11 @@ export function BottomPanel() {
                     className={`catalog-item${placing === entry.id ? ' active' : ''}`}
                     aria-pressed={placing === entry.id}
                     title={
-                      category === 'kitchen'
-                        ? `Drag a ${entry.name.toLowerCase()} against a wall or beside another cabinet`
-                        : `Drag a ${entry.name.toLowerCase()} into a room`
+                      entry.sink
+                        ? `Drag a ${entry.name.toLowerCase()} into a sink base`
+                        : category === 'kitchen' || category === 'appliance'
+                          ? `Drag a ${entry.name.toLowerCase()} against a wall or beside a cabinet`
+                          : `Drag a ${entry.name.toLowerCase()} into a room`
                     }
                     // Pressing picks the item up: drag it into the view and let go, or click and then click the floor.
                     onPointerDown={(e) => {

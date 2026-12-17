@@ -44,9 +44,11 @@ import {
   type OpeningView,
 } from './openings';
 import {
+  footprintOf,
   itemSize,
   itemView,
   itemViews,
+  levelItemView,
   normalizeRotation,
   resizeItem,
   snapItem,
@@ -54,6 +56,8 @@ import {
   type ItemView,
 } from './items';
 import { cabinetLook, isCabinet, kitchenLook, matchingKitchen, withKitchenLook, withOwnLook, type CabinetLook, type CabinetLookView } from './cabinetLooks';
+import { backsplashes, backsplashFaces, type Backsplash } from './backsplash';
+import { footprintHas, isSink, isSinkBase, withSink } from './sinks';
 import { cabinetRuns, countertops, runOf, RUN_OPTIONS, type CabinetRun, type Countertop } from './runs';
 import {
   floorHoles,
@@ -233,10 +237,10 @@ export const SIZE_DOES_NOT_FIT = `That size doesn't fit here`;
  * The tools in the bottom panel. `select` is the default. `paint`, `floor`
  * and `siding` apply the picked swatch to what is clicked.
  */
-export type ToolName = 'select' | 'room' | 'wall' | 'paint' | 'floor' | 'siding';
+export type ToolName = 'select' | 'room' | 'wall' | 'paint' | 'floor' | 'siding' | 'backsplash';
 
 /** The tools that apply a swatch, named after the swatch set they use. */
-const SWATCH_TOOLS = { paint: 'paint', floor: 'floor', siding: 'siding' } as const satisfies Record<string, ToolName>;
+const SWATCH_TOOLS = { paint: 'paint', floor: 'floor', siding: 'siding', backsplash: 'backsplash' } as const satisfies Record<string, ToolName>;
 
 /** The active tool: one from the bottom panel, or `place` while an item or opening picked from the catalog is being placed. */
 export type ActiveTool = ToolName | 'place';
@@ -310,6 +314,10 @@ export type Command =
   | { type: 'setFloor'; roomId: Id; floor: SwatchId }
   /** Sides every outside wall face of a level (SPEC.md §4.5), replacing any single-wall siding. */
   | { type: 'sideLevel'; levelId: Id; siding: SwatchId }
+  /** Gives every wall face on a level that shows a backsplash this one. */
+  | { type: 'backsplashLevel'; levelId: Id; backsplash: SwatchId }
+  /** Gives one wall face's backsplash this one. */
+  | { type: 'backsplashWall'; face: WallFace; backsplash: SwatchId }
   /** Sides one outside wall face. Does nothing to a face that borders a room. */
   | { type: 'sideWall'; face: WallFace; siding: SwatchId }
   /** A catalog item, at an exact position (the tool snaps before sending this). */
@@ -337,6 +345,10 @@ export type Command =
   /** Removes a cabinet's own settings so it matches the kitchen again. */
   | { type: 'matchKitchen'; itemId: Id }
   | { type: 'setRunSeating'; itemId: Id; inches: number }
+  /** Picks one of an item's catalog options, such as an appliance's finish. Ignored for a choice the option doesn't offer. */
+  | { type: 'setItemOption'; itemId: Id; option: string; choice: string }
+  /** Drops a sink (a `sink.*` catalog id) into a sink base, replacing any there; null takes it out. Sinks go only in sink bases. */
+  | { type: 'setSink'; itemId: Id; sink: string | null }
   /** A door, window or opening from the catalog, at an exact spot on a wall (the tool snaps before sending this). */
   | { type: 'placeOpening'; levelId: Id; style: string; wallId: Id; offset: number; openingId?: Id }
   | { type: 'moveOpening'; openingId: Id; wallId: Id; offset: number }
@@ -451,6 +463,8 @@ export interface Queries {
   cabinetRuns(levelId?: Id): CabinetRun[];
   /** The countertops over the base cabinets of a level (the current level by default). */
   countertops(levelId?: Id): Countertop[];
+  /** The backsplash on the wall faces behind the countertop runs of a level (the current level by default). */
+  backsplashes(levelId?: Id): Backsplash[];
   /** A cabinet's door style, color and hardware, with the choices it has its own setting for; null if it isn't a cabinet on the active plan. */
   cabinetLook(itemId: Id): CabinetLookView | null;
   /**
@@ -570,6 +584,8 @@ export function createEditor(options: EditorOptions = {}): Editor {
    * pointer is, and where it would land (null until the pointer is over the plan).
    */
   let placing: { catalogId: string; rotationDeg: number; point: Vec2 | null; landing: ItemPlacement | null } | null = null;
+  /** While placing a sink: the sink base it would drop into, or null when it isn't over one. */
+  let sinkTarget: Id | null = null;
   /** The item being dragged: where it was grabbed from its center, and where it would land. */
   let moving: { itemId: Id; grab: Vec2; landing: ItemPlacement } | null = null;
   /** The opening being placed from the catalog, and where it would land (null while off any wall). */
@@ -716,6 +732,11 @@ export function createEditor(options: EditorOptions = {}): Editor {
     itemPreview: () => {
       if (!placing?.landing) return null;
       const { catalogId, landing } = placing;
+      if (isSink(catalogId)) {
+        const level = query.currentLevel();
+        const base = level.items.find((i) => i.id === sinkTarget);
+        return base ? levelItemView(level, withSink(base, catalogId)) : null;
+      }
       const entry = catalogEntry(catalogId);
       const item = { id: '', catalogId, ...landing, options: entry ? defaultOptions(entry) : {} };
       const view = itemView(item, riseOf(query.currentLevel().id));
@@ -723,6 +744,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     },
     cabinetRuns: (levelId) => cabinetRuns(withMoving(levelById(levelId))),
     countertops: (levelId) => countertops(withMoving(levelById(levelId))),
+    backsplashes: (levelId) => backsplashes(withMoving(levelById(levelId))),
     cabinetLook: (itemId) => {
       const level = activeLevels(state.project).find((l) => l.items.some((i) => i.id === itemId));
       const item = level?.items.find((i) => i.id === itemId);
@@ -828,9 +850,34 @@ export function createEditor(options: EditorOptions = {}): Editor {
     }
   };
 
+  /** The sink base on the current level under `point`, if any. */
+  const sinkBaseAt = (point: Vec2): ItemView | undefined =>
+    itemViews(query.currentLevel()).find((v) => isSinkBase(v.catalogId) && footprintHas(footprintOf(v), point));
+
+  /** Placing a sink: it drops only into the sink base under the pointer. */
+  const placeSinkEvent = (event: Exclude<ToolEvent, { type: 'click' }>) => {
+    if (!placing) return;
+    const base = sinkBaseAt(event.point);
+    sinkTarget = base?.itemId ?? null;
+    const landed = base ? { position: base.position, rotationDeg: base.rotationDeg } : null;
+    if (event.type !== 'pointerUp') {
+      if (event.type === 'pointerDown') dropClickPending = true;
+      placing = { ...placing, point: event.point, landing: landed };
+      return;
+    }
+    const { catalogId } = placing;
+    placing = null;
+    sinkTarget = null;
+    activeTool = 'select';
+    if (!base) return;
+    const next = applyCommand(state, { type: 'setSink', itemId: base.itemId, sink: catalogId }, newId);
+    commit({ ...next, selection: { kind: 'item', id: base.itemId } });
+  };
+
   const placeEvent = (event: Exclude<ToolEvent, { type: 'click' }>) => {
     if (placingOpening) return placeOpeningEvent(event);
     if (!placing) return;
+    if (isSink(placing.catalogId)) return placeSinkEvent(event);
     const landed = landing(placing.catalogId, null, placing.rotationDeg, event.point);
     if (event.type !== 'pointerUp') {
       if (event.type === 'pointerDown') dropClickPending = true;
@@ -905,6 +952,17 @@ export function createEditor(options: EditorOptions = {}): Editor {
             : isOutsideFace(level, face)
               ? { type: 'sideLevel', levelId: level.id, siding: picked.siding }
               : null;
+        if (command && run(command)) notify();
+      }
+      if (activeTool === 'backsplash' && picked.backsplash && target.kind === 'wall') {
+        const face = { wallId: target.wallId, side: target.face };
+        const level = activeLevels(state.project).find((l) => l.walls.some((w) => w.id === face.wallId));
+        const one = justThisWall || event.modifier === true;
+        const command: Command | null = !level
+          ? null
+          : one
+            ? { type: 'backsplashWall', face, backsplash: picked.backsplash }
+            : { type: 'backsplashLevel', levelId: level.id, backsplash: picked.backsplash };
         if (command && run(command)) notify();
       }
       if (activeTool === 'floor' && picked.floor && target.kind === 'room') {
@@ -1131,6 +1189,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
       notify();
     },
     rotate(byDeg) {
+      if (placing && isSink(placing.catalogId)) return; // A sink turns with its sink base.
       if (placing) {
         const turn = placing.catalogId === STAIRS_ID ? quarterTurns(byDeg) : byDeg;
         const rotationDeg = normalizeRotation(placing.rotationDeg + turn);
@@ -1264,7 +1323,8 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
     }
     case 'placeItem': {
       const entry = catalogEntry(command.catalogId);
-      if (!entry) return state;
+      // Sinks don't stand on their own: they drop into a sink base (setSink).
+      if (!entry || entry.sink) return state;
       const item: Item = {
         id: command.itemId ?? newId(),
         catalogId: entry.id,
@@ -1330,6 +1390,20 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
           return kitchen === l.kitchen ? l : { ...l, kitchen };
         }),
       );
+    }
+    case 'setItemOption': {
+      const { option, choice } = command;
+      return withProject(
+        editItemIfChanged(project, command.itemId, (item) => {
+          const offered = catalogEntry(item.catalogId)?.options.find((o) => o.id === option)?.choices.some((c) => c.id === choice);
+          return offered && item.options[option] !== choice ? { ...item, options: { ...item.options, [option]: choice } } : item;
+        }),
+      );
+    }
+    case 'setSink': {
+      const { itemId, sink } = command;
+      if (sink !== null && !isSink(sink)) return state;
+      return withProject(editItemIfChanged(project, itemId, (item) => withSink(item, sink)));
     }
     case 'matchKitchen':
       return withProject(editItemIfChanged(project, command.itemId, matchingKitchen));
@@ -1459,6 +1533,19 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
           );
           return finishWallFaces(level, faces, 'siding', command.siding);
         }),
+      );
+    }
+    case 'backsplashLevel':
+    case 'backsplashWall': {
+      if (swatchSetOf(command.backsplash)?.id !== 'backsplash') return state;
+      const test =
+        command.type === 'backsplashLevel'
+          ? (l: Level) => l.id === command.levelId
+          : (l: Level) => l.walls.some((w) => w.id === command.face.wallId);
+      return withProject(
+        editActiveLevel(project, test, (level) =>
+          finishWallFaces(level, command.type === 'backsplashWall' ? [command.face] : backsplashFaces(level), 'backsplash', command.backsplash),
+        ),
       );
     }
     case 'setFloor': {

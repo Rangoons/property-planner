@@ -89,16 +89,18 @@ export function footprintsTouch(a: Footprint, b: Footprint): boolean {
 }
 
 /**
- * Splits the area covered by boxes into boxes that don't overlap, merging
- * neighbors where they line up, so coplanar tops don't flicker.
+ * Splits the area covered by boxes, less any holes, into boxes that don't
+ * overlap, merging neighbors where they line up, so coplanar tops don't flicker.
  */
-export function unionBoxes(boxes: readonly Box[]): Box[] {
-  const xs = [...new Set(boxes.flatMap((b) => [b.x0, b.x1]).map(round))].sort((a, b) => a - b);
-  const ys = [...new Set(boxes.flatMap((b) => [b.y0, b.y1]).map(round))].sort((a, b) => a - b);
+export function unionBoxes(boxes: readonly Box[], holes: readonly Box[] = []): Box[] {
+  const edges = [...boxes, ...holes];
+  const xs = [...new Set(edges.flatMap((b) => [b.x0, b.x1]).map(round))].sort((a, b) => a - b);
+  const ys = [...new Set(edges.flatMap((b) => [b.y0, b.y1]).map(round))].sort((a, b) => a - b);
+  const inside = (b: Box, cx: number, cy: number) => b.x0 < cx && cx < b.x1 && b.y0 < cy && cy < b.y1;
   const covered = (i: number, j: number) => {
     const cx = (xs[i]! + xs[i + 1]!) / 2;
     const cy = (ys[j]! + ys[j + 1]!) / 2;
-    return boxes.some((b) => b.x0 < cx && cx < b.x1 && b.y0 < cy && cy < b.y1);
+    return boxes.some((b) => inside(b, cx, cy)) && !holes.some((b) => inside(b, cx, cy));
   };
   // Strips along x within each row of the grid, then strips stacked across rows.
   let open: Box[] = [];

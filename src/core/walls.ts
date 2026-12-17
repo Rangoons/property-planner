@@ -563,11 +563,11 @@ export function shownWalls(solids: readonly WallSolid[], mode: WallMode, cutaway
   });
 }
 
-/** Sets one kind of finish (paint or siding) on wall faces. */
+/** Sets one kind of finish (paint, siding or backsplash) on wall faces. */
 export function finishWallFaces(
   level: Level,
   faces: readonly WallFace[],
-  finish: 'paint' | 'siding',
+  finish: keyof WallFinish,
   swatch: SwatchId,
 ): Level {
   const sides = new Map<Id, Set<WallSide>>();

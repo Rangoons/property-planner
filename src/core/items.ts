@@ -1,10 +1,11 @@
-// Items: anything placed from the catalog (furniture, cabinets and stairs;
-// appliances later). Placement snapping and what the shell draws.
+// Items: anything placed from the catalog (furniture, cabinets, appliances
+// and stairs). Placement snapping and what the shell draws.
 
 import { cabinetLook, isCabinet, type CabinetLookView } from './cabinetLooks';
 import { catalogEntry, type CatalogEntry, type ItemSize } from './catalog';
 import { boxIn, fromFrame, overlap, quarterTurns, TOUCH_EPSILON, type Footprint, type Frame } from './footprints';
 import type { Id, Item, Level, Vec2 } from './model';
+import { sinkIn, type SinkView } from './sinks';
 import { isStairs, stairSteps, type StairSteps } from './stairs';
 import { snapToGrid } from './units';
 
@@ -33,6 +34,8 @@ export interface ItemView {
   stairs?: StairSteps;
   /** For cabinets: the door style, color and hardware they show. */
   cabinetLook?: CabinetLookView;
+  /** For a sink base with a sink in it: the sink. */
+  sink?: SinkView;
 }
 
 /** Turns degrees into [0, 360). */
@@ -269,11 +272,19 @@ function wallFacing(level: Level, wallIndex: number, center: Vec2): number | nul
   return facingAway({ x: -Math.sign(s) * normal.x, y: -Math.sign(s) * normal.y });
 }
 
+/** An item's view with what it takes from its level: a cabinet's look, and the sink in a sink base. */
+export function levelItemView(level: Level, item: Item, stairRise?: number): ItemView | null {
+  const view = itemView(item, stairRise);
+  if (!view || !isCabinet(item.catalogId)) return view;
+  const look = cabinetLook(level, item);
+  const sink = sinkIn(item, view, look.hardwareFinish);
+  return { ...view, cabinetLook: look, ...(sink ? { sink } : {}) };
+}
+
 /** The level's items as the shell draws them; items with an unknown catalog id are left out. */
 export function itemViews(level: Level, stairRise?: number): ItemView[] {
   return level.items.flatMap((item) => {
-    const view = itemView(item, stairRise);
-    if (!view) return [];
-    return [isCabinet(item.catalogId) ? { ...view, cabinetLook: cabinetLook(level, item) } : view];
+    const view = levelItemView(level, item, stairRise);
+    return view ? [view] : [];
   });
 }

@@ -11,7 +11,7 @@ const inches = (n: number) => n / 12;
 const room: SessionStep[] = drawRoom(p(0, 0), p(16.5, 12.5));
 
 describe('the kitchen catalog', () => {
-  it('offers base, upper, tall, corner base, drawer base and sink base cabinets', () => {
+  it('offers base, upper, tall, corner base, drawer base and sink base cabinets, and sinks for them', () => {
     expect(catalogCategory('kitchen').map((e) => e.name)).toEqual([
       'Base cabinet',
       'Drawer base',
@@ -19,6 +19,8 @@ describe('the kitchen catalog', () => {
       'Corner base',
       'Upper cabinet',
       'Tall pantry',
+      'Single sink',
+      'Double sink',
     ]);
   });
 });

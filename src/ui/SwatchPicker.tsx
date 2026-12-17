@@ -23,7 +23,7 @@ export function SwatchPicker({ set }: { set: SwatchSet }) {
 
   return (
     <div className="swatch-picker">
-      {(set.id === 'paint' || set.id === 'siding') && (
+      {(set.id === 'paint' || set.id === 'siding' || set.id === 'backsplash') && (
         <label className="swatch-option" title="Or hold Shift while you click a wall">
           <input type="checkbox" checked={justThisWall} onChange={(e) => setJustThisWall(e.target.checked)} />
           Just this wall
