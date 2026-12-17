@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { dispatch, useEditorQuery } from '../store';
+import { dispatch, shortcutBlocked, useEditorQuery } from '../store';
 import { setFadeLowerLevels, useFadeLowerLevels } from '../scene/levelFadeStore';
 import { RenameField } from './PlanSwitcher';
 import { SizeInput } from './SidePanel';
@@ -22,8 +22,7 @@ export function LevelSwitcher() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || (e.key !== 'PageUp' && e.key !== 'PageDown')) return;
-      const target = e.target as HTMLElement | null;
-      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (shortcutBlocked(e)) return;
       e.preventDefault();
       dispatch({ type: e.key === 'PageUp' ? 'levelUp' : 'levelDown' });
     };

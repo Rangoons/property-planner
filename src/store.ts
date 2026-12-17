@@ -78,6 +78,16 @@ export function useEditorQuery<T>(select: (query: Queries) => T, deps: readonly 
   return useMemo(() => select(editor.query), [version, ...deps]);
 }
 
+/**
+ * Whether a global keyboard shortcut should be ignored: while the Property
+ * Setup is open, or while the key is going to a text field.
+ */
+export function shortcutBlocked(event: KeyboardEvent): boolean {
+  if (editor.query.setup()) return true;
+  const target = event.target as HTMLElement | null;
+  return !!target?.closest('input, textarea, select, [contenteditable="true"]');
+}
+
 export function dispatch(command: Command): void {
   editor.dispatch(command);
 }
