@@ -21,11 +21,18 @@ export interface ExportStatus {
  * been exported gets a week's grace too. Without either, it is due at once.
  */
 export function exportStatus(project: Project, now: Date, snoozedAt?: string): ExportStatus {
-  const exported = project.lastExportedAt === undefined ? undefined : Date.parse(project.lastExportedAt);
+  const exported = parseTime(project.lastExportedAt);
   const label = exported === undefined ? 'Last exported: Never' : `Last exported ${daysAgo(now.getTime() - exported)}`;
-  const since = Math.max(exported ?? -Infinity, snoozedAt === undefined ? -Infinity : Date.parse(snoozedAt));
+  const since = Math.max(exported ?? -Infinity, parseTime(snoozedAt) ?? -Infinity);
   const due = now.getTime() - since >= REMINDER_INTERVAL_DAYS * DAY_MS;
   return { label, remind: due && hasWork(project) };
+}
+
+/** A time in ms, or undefined when there is none or it can't be read. */
+function parseTime(iso: string | undefined): number | undefined {
+  if (iso === undefined) return undefined;
+  const time = Date.parse(iso);
+  return Number.isNaN(time) ? undefined : time;
 }
 
 function daysAgo(ms: number): string {

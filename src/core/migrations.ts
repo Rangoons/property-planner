@@ -72,7 +72,7 @@ function isProject(p: StoredProject): p is StoredProject & Project {
   if (!isNumber(site.feetPerPixel) || !isNumber(site.rotationDeg) || !isVec2(site.offset)) return false;
   const size = site.imageSize;
   if (!(size === null || (isRecord(size) && isNumber(size.width) && isNumber(size.height)))) return false;
-  if (p.lastExportedAt !== undefined && typeof p.lastExportedAt !== 'string') return false;
+  if (p.lastExportedAt !== undefined && !(typeof p.lastExportedAt === 'string' && !Number.isNaN(Date.parse(p.lastExportedAt)))) return false;
   if (!isArrayOf(p.plans, isPlan) || (p.plans as unknown[]).length === 0) return false;
   return (p.plans as Plan[]).some((plan) => plan.id === p.activePlanId);
 }

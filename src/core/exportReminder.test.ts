@@ -55,3 +55,14 @@ describe('the export reminder', () => {
     expect(exportStatus(neverExported, later(7), startedAt).remind).toBe(true);
   });
 });
+
+describe('unreadable dates', () => {
+  it('treats an unparseable last export as never exported', () => {
+    const damaged = { ...project({ withWork: true, exported: false }), lastExportedAt: 'yesterday-ish' };
+    expect(exportStatus(damaged, later(0)).label).toBe('Last exported: Never');
+  });
+
+  it('ignores an unparseable snooze, so the reminder still comes', () => {
+    expect(exportStatus(project({ withWork: true, exported: false }), later(0), 'garbage').remind).toBe(true);
+  });
+});
