@@ -242,6 +242,40 @@ export type ToolName = 'select' | 'room' | 'wall' | 'paint' | 'floor' | 'siding'
 /** The tools that apply a swatch, named after the swatch set they use. */
 const SWATCH_TOOLS = { paint: 'paint', floor: 'floor', siding: 'siding', backsplash: 'backsplash' } as const satisfies Record<string, ToolName>;
 
+/**
+ * The bottom panel's tabs. Each mode has its own tools and catalog: Build
+ * draws the house (rooms, walls, stairs, doors, windows and openings) and
+ * Decorate finishes and furnishes it.
+ */
+export type Mode = 'build' | 'decorate';
+
+/** The modes, in the order the tabs show them. */
+export const MODES: readonly Mode[] = ['build', 'decorate'];
+
+/** The tools that belong to a mode; `select` belongs to every mode. */
+const MODE_TOOLS: Record<Mode, readonly ToolName[]> = {
+  build: ['select', 'room', 'wall'],
+  decorate: ['select', 'paint', 'floor', 'siding', 'backsplash'],
+};
+
+/** The mode a tool is chosen in, or null for `select`, which every mode has. */
+export function modeOfTool(tool: ToolName): Mode | null {
+  if (tool === 'select') return null;
+  return MODES.find((m) => MODE_TOOLS[m].includes(tool)) ?? null;
+}
+
+/**
+ * The mode a catalog item, door, window or opening is picked in, or null
+ * when the id is unknown. Stairs and everything that goes in a wall belong
+ * to Build; furniture, kitchen and appliances to Decorate.
+ */
+export function modeOfItem(catalogId: string): Mode | null {
+  if (openingEntry(catalogId)) return 'build';
+  const entry = catalogEntry(catalogId);
+  if (!entry) return null;
+  return entry.category === 'stairs' ? 'build' : 'decorate';
+}
+
 /** The active tool: one from the bottom panel, or `place` while an item or opening picked from the catalog is being placed. */
 export type ActiveTool = ToolName | 'place';
 
@@ -427,6 +461,8 @@ export interface Queries {
   setup(): SetupView | null;
   /** The satellite image on the ground, or null before the setup is done. */
   groundImage(): GroundImage | null;
+  /** Which bottom panel tab the user is in. */
+  mode(): Mode;
   /**
    * Whether the ground shows the satellite image (true) or plain grass
    * (false). View state: not undoable, not in the project. Always true while
@@ -508,6 +544,12 @@ export interface Queries {
 export interface Editor {
   readonly query: Queries;
   dispatch(command: Command): void;
+  /**
+   * Switches to a bottom panel tab, dropping back to the Select tool and
+   * putting down anything half done. Not an undo step and not saved.
+   */
+  setMode(mode: Mode): void;
+  /** Chooses a tool. A tool that doesn't belong to the current mode is ignored. */
   selectTool(tool: ToolName): void;
   /** Picks a swatch from the catalog and switches to the tool that applies it. */
   pickSwatch(swatchId: SwatchId): void;
@@ -581,6 +623,8 @@ export function createEditor(options: EditorOptions = {}): Editor {
     currentLevelId: null,
   };
   const listeners = new Set<() => void>();
+  // The tab the user is in; like the tool, not part of the project.
+  let mode: Mode = 'build';
   let activeTool: ActiveTool = 'select';
   // The swatch each swatch tool applies; tool state, not part of the project.
   let picked: Partial<Record<ActiveTool, SwatchId>> = {};
@@ -716,6 +760,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
         rotationDeg: site.rotationDeg,
       };
     },
+    mode: () => mode,
     activeTool: () => activeTool,
     pickedSwatch: () => picked[activeTool] ?? null,
     justThisWall: () => justThisWall,
@@ -1147,6 +1192,9 @@ export function createEditor(options: EditorOptions = {}): Editor {
     notify();
   };
 
+  /** Whether the current mode has this tool. */
+  const inMode = (tool: ToolName): boolean => MODE_TOOLS[mode].includes(tool);
+
   /** Switches tools, dropping anything half done. Returns whether the tool changed. */
   const switchTool = (tool: ToolName): boolean => {
     if (tool === activeTool) return false;
@@ -1168,13 +1216,20 @@ export function createEditor(options: EditorOptions = {}): Editor {
     dispatch(command) {
       if (run(command)) notify();
     },
+    setMode(next) {
+      // Choosing a tab always starts from Select, even the tab the user is already in.
+      const changed = switchTool('select') || next !== mode;
+      mode = next;
+      if (changed) notify();
+    },
     selectTool(tool) {
+      if (!inMode(tool)) return;
       if (switchTool(tool)) notify();
     },
     pickSwatch(swatchId) {
       const set = swatchSetOf(swatchId);
       const tool = set && set.id in SWATCH_TOOLS ? SWATCH_TOOLS[set.id as keyof typeof SWATCH_TOOLS] : null;
-      if (!tool) return;
+      if (!tool || !inMode(tool)) return;
       picked = { ...picked, [tool]: swatchId };
       switchTool(tool);
       notify();
@@ -1192,6 +1247,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     pickItem(catalogId) {
       const isOpening = openingEntry(catalogId) !== undefined;
       if (!isOpening && !catalogEntry(catalogId)) return;
+      if (modeOfItem(catalogId) !== mode) return;
       if (catalogId === STAIRS_ID && !query.canPlaceStairs()) return;
       activeTool = 'place';
       drag = null;

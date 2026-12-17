@@ -1,9 +1,9 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import { catalogCategory, catalogEntry, openingCatalog, type CatalogCategory, type OpeningEntry } from '../core/catalog';
-import { STAIRS_NEED_LEVEL_ABOVE, type ToolName } from '../core/editor';
+import { MODES, STAIRS_NEED_LEVEL_ABOVE, type ToolName } from '../core/editor';
 import { STAIRS_ID } from '../core/stairs';
 import { BACKSPLASHES, FLOORS, PAINT, SIDING, type SwatchSet } from '../core/swatches';
-import { pickItem, selectTool, useEditorQuery } from '../store';
+import { pickItem, selectTool, setMode, useEditorQuery } from '../store';
 import { ItemThumbnail } from './ItemThumbnail';
 import { OpeningThumbnail } from './OpeningThumbnail';
 import { SwatchPicker } from './SwatchPicker';
@@ -15,8 +15,6 @@ const OPENING_GROUPS: { label: string; entries: OpeningEntry[] }[] = [
   { label: 'Windows', entries: openingCatalog('window') },
   { label: 'Openings', entries: openingCatalog('opening') },
 ];
-
-type Mode = 'build' | 'decorate';
 
 type SwatchCategory = 'paint' | 'floor' | 'siding' | 'backsplash';
 type DecorateCategory = SwatchCategory | Exclude<CatalogCategory, 'stairs'>;
@@ -63,8 +61,8 @@ const BUILD_TOOLS: { tool: ToolName; label: string; icon: ReactNode }[] = [
 ];
 
 export function BottomPanel() {
-  const [mode, setMode] = useState<Mode>('build');
   const [category, setCategory] = useState<DecorateCategory>('paint');
+  const mode = useEditorQuery((q) => q.mode());
   const activeTool = useEditorQuery((q) => q.activeTool());
   const placing = useEditorQuery((q) => q.itemPreview()?.catalogId ?? q.pickedOpening());
   const canPlaceStairs = useEditorQuery((q) => q.canPlaceStairs());
@@ -72,22 +70,17 @@ export function BottomPanel() {
   const [stairsHelp, setStairsHelp] = useState(false);
   if (stairsHelp && canPlaceStairs) setStairsHelp(false);
 
-  const switchMode = (next: Mode) => {
-    setMode(next);
-    selectTool('select');
-  };
-
   return (
     <footer className="bottom-panel">
       <nav className="mode-tabs" role="tablist">
-        {(['build', 'decorate'] as const).map((m) => (
+        {MODES.map((m) => (
           <button
             key={m}
             type="button"
             role="tab"
             aria-selected={mode === m}
             className={mode === m ? 'active' : ''}
-            onClick={() => switchMode(m)}
+            onClick={() => setMode(m)}
           >
             {m === 'build' ? 'Build' : 'Decorate'}
           </button>
