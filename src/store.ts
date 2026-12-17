@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 import type { ActiveTool, Command, Editor, Mode, Queries, SizeField, ToolEvent, ToolName } from './core/editor';
 import type { Id, SwatchId } from './core/model';
+import type { SurfaceKind } from './core/yard';
 import { exportStatus, type ExportStatus } from './core/exportReminder';
 import { openEditor, startAutosave } from './core/persistence';
 import {
@@ -166,18 +167,24 @@ export function isDrawingTool(tool: ActiveTool): boolean {
   return tool === 'room' || tool === 'wall' || tool === 'surface' || tool === 'place';
 }
 
+/** Whether a shape or path is being clicked out point by point. */
+function drawingPoints(): boolean {
+  const kind = editor.query.surfaceToolPreview()?.kind;
+  return kind === 'shape' || kind === 'path';
+}
+
 /**
- * Escape: drops a shape being drawn corner by corner, otherwise puts the
- * tool down and goes back to Select.
+ * Escape: drops a shape or path being drawn point by point, otherwise puts
+ * the tool down and goes back to Select.
  */
 export function pressEscape(): void {
-  if (editor.query.surfaceToolPreview()?.kind === 'shape') editor.cancelSize();
+  if (drawingPoints()) editor.cancelSize();
   else editor.selectTool('select');
 }
 
-/** Enter: closes a shape being drawn corner by corner. Returns whether there was one, so the key is only taken then. */
+/** Enter: closes a shape, or finishes a path, being drawn point by point. Returns whether there was one, so the key is only taken then. */
 export function pressEnter(): boolean {
-  if (editor.query.surfaceToolPreview()?.kind !== 'shape') return false;
+  if (!drawingPoints()) return false;
   editor.commitSize();
   return true;
 }
@@ -194,6 +201,14 @@ export function isDrawingToolActive(): boolean {
 
 export function pickSwatch(swatchId: SwatchId): void {
   editor.pickSwatch(swatchId);
+}
+
+export function setSurfaceKind(kind: SurfaceKind): void {
+  editor.setSurfaceKind(kind);
+}
+
+export function setPathWidth(feet: number): void {
+  editor.setPathWidth(feet);
 }
 
 export function setJustThisWall(on: boolean): void {

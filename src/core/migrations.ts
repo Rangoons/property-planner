@@ -112,7 +112,11 @@ function isYard(yard: unknown): boolean {
     if (!isRecord(s) || !isId(s.id) || typeof s.material !== 'string') return false;
     if (s.name !== undefined && typeof s.name !== 'string') return false;
     const geometry = s.geometry;
-    return isRecord(geometry) && geometry.kind === 'shape' && isArrayOf(geometry.outline, isVec2) && (geometry.outline as unknown[]).length >= 3;
+    if (!isRecord(geometry)) return false;
+    if (geometry.kind === 'path') {
+      return isArrayOf(geometry.centerline, isVec2) && (geometry.centerline as unknown[]).length >= 2 && isNumber(geometry.width) && geometry.width > 0;
+    }
+    return geometry.kind === 'shape' && isArrayOf(geometry.outline, isVec2) && (geometry.outline as unknown[]).length >= 3;
   };
   return isArrayOf(yard.surfaces, isSurface);
 }

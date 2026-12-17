@@ -174,6 +174,7 @@ describe('selecting a surface', () => {
       materialName: 'Garden soil',
       area: '800 sq ft',
       label: 'Garden soil · 800 sq ft',
+      pathWidth: null,
     });
   });
 

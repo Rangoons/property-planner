@@ -1,9 +1,11 @@
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { catalogCategory, catalogEntry, openingCatalog, type CatalogCategory, type OpeningEntry } from '../core/catalog';
 import { MODES, STAIRS_NEED_LEVEL_ABOVE, type Mode, type ToolName } from '../core/editor';
 import { STAIRS_ID } from '../core/stairs';
+import { MAX_PATH_WIDTH, MIN_PATH_WIDTH } from '../core/yard';
 import { BACKSPLASHES, FLOORS, PAINT, SIDING, SURFACES, type SwatchSet } from '../core/swatches';
-import { pickItem, selectTool, setMode, useEditorQuery } from '../store';
+import { formatLength, parseLength } from '../core/units';
+import { pickItem, selectTool, setMode, setPathWidth, setSurfaceKind, useEditorQuery } from '../store';
 import { ItemThumbnail } from './ItemThumbnail';
 import { OpeningThumbnail } from './OpeningThumbnail';
 import { SwatchPicker } from './SwatchPicker';
@@ -74,6 +76,51 @@ const YARD_TOOLS: { tool: ToolName; label: string; icon: ReactNode }[] = [
     ),
   },
 ];
+
+/** What the Surface tool draws (a shape or a path), and the width of a path. */
+function SurfaceOptions() {
+  const kind = useEditorQuery((q) => q.surfaceKind());
+  const width = useEditorQuery((q) => q.pathWidth());
+  const [draft, setDraft] = useState(formatLength(width));
+  useEffect(() => setDraft(formatLength(width)), [width]);
+  const keep = () => {
+    const feet = parseLength(draft);
+    if (feet !== null) setPathWidth(feet);
+    setDraft(formatLength(feet !== null && feet >= MIN_PATH_WIDTH && feet <= MAX_PATH_WIDTH ? feet : width));
+  };
+  return (
+    <div className="surface-options" role="group" aria-label="Surface kind">
+      {(['shape', 'path'] as const).map((option) => (
+        <button
+          key={option}
+          type="button"
+          className={`catalog-item${kind === option ? ' active' : ''}`}
+          aria-pressed={kind === option}
+          title={option === 'shape' ? 'Drag a rectangle, or click corner by corner' : 'Click points along a centerline; Enter or the last point again finishes'}
+          onClick={() => setSurfaceKind(option)}
+        >
+          <span>{option === 'shape' ? 'Shape' : 'Path'}</span>
+        </button>
+      ))}
+      {kind === 'path' && (
+        <label className="side-panel-field">
+          <span>Width</span>
+          <input
+            className="side-panel-size-input"
+            aria-label="Path width"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onFocus={(e) => e.currentTarget.select()}
+            onBlur={keep}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur();
+            }}
+          />
+        </label>
+      )}
+    </div>
+  );
+}
 
 export function BottomPanel() {
   const [category, setCategory] = useState<DecorateCategory>('paint');
@@ -172,13 +219,14 @@ export function BottomPanel() {
                 type="button"
                 className={`catalog-item${activeTool === tool ? ' active' : ''}`}
                 aria-pressed={activeTool === tool}
-                title="Drag a rectangle on the ground"
+                title="Drag a rectangle, or click out a shape or path, on the ground"
                 onClick={() => selectTool(activeTool === tool ? 'select' : tool)}
               >
                 {icon}
                 <span>{label}</span>
               </button>
             ))}
+            {activeTool === 'surface' && <SurfaceOptions />}
             <SwatchPicker set={SURFACES} />
           </>
         )}

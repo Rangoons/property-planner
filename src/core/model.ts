@@ -61,10 +61,12 @@ export interface Surface {
 
 /**
  * How a surface is drawn. A `shape` is a polygon of outline points,
- * counterclockwise; a rectangle is a four point shape. Paths (a centerline
- * with a width) arrive as another kind, reporting the outline they cover.
+ * counterclockwise; a rectangle is a four point shape. A `path` is a
+ * centerline (two or more points) with a width in feet; its corners round
+ * off by themselves, so no curve is stored. Every kind reports the outline
+ * it covers (see `surfaceOutline`).
  */
-export type SurfaceGeometry = { kind: 'shape'; outline: Vec2[] };
+export type SurfaceGeometry = { kind: 'shape'; outline: Vec2[] } | { kind: 'path'; centerline: Vec2[]; width: number };
 
 export interface Level {
   id: Id;
