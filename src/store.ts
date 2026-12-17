@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
-import type { ActiveTool, Command, Editor, Mode, Queries, SizeField, ToolEvent, ToolName } from './core/editor';
+import type { ActiveTool, BrushKind, Command, Editor, Mode, Queries, SizeField, ToolEvent, ToolName } from './core/editor';
 import type { Id, SwatchId } from './core/model';
 import { exportStatus, type ExportStatus } from './core/exportReminder';
 import { openEditor, startAutosave } from './core/persistence';
@@ -163,7 +163,7 @@ export function currentElevation(): number {
 
 /** Whether a tool draws or places by dragging on the ground, rather than acting on clicks. */
 export function isDrawingTool(tool: ActiveTool): boolean {
-  return tool === 'room' || tool === 'wall' || tool === 'surface' || tool === 'place';
+  return tool === 'room' || tool === 'wall' || tool === 'surface' || tool === 'terrain' || tool === 'place';
 }
 
 /** Whether a left-button drag on the ground belongs to a tool (drawing or placing) rather than the camera. */
@@ -177,6 +177,14 @@ export function pickSwatch(swatchId: SwatchId): void {
 
 export function setJustThisWall(on: boolean): void {
   editor.setJustThisWall(on);
+}
+
+export function setTerrainBrush(brush: BrushKind): void {
+  editor.setTerrainBrush(brush);
+}
+
+export function setBrushSize(feet: number): void {
+  editor.setBrushSize(feet);
 }
 
 export function setSatelliteShown(on: boolean): void {

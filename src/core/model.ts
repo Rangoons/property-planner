@@ -4,7 +4,7 @@ export type Id = string;
 export type Vec2 = { x: number; y: number };
 export type SwatchId = string;
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export interface Project {
   schemaVersion: number;
@@ -42,11 +42,28 @@ export interface Plan {
 /**
  * The plan's yard. Everything in it stores only 2D plan positions, never a
  * height: heights come from the terrain (ADR-0001). Later tickets add
- * fences, outdoor items and terrain here.
+ * fences and outdoor items here.
  */
 export interface Yard {
   /** In drawing order: the first is at the back and the last is on top. */
   surfaces: Surface[];
+  /** The shape of the ground. */
+  terrain: Terrain;
+}
+
+/**
+ * The shape of the ground (ADR-0001): a height field, a coarse grid of
+ * heights over the satellite image's extent. Node (i, j) sits at plan point
+ * (i * cellSize, j * cellSize) and the height between nodes is blended from
+ * the four around it. Only nodes off height 0 are stored, keyed `"i,j"`, so
+ * flat ground is `{}` and a sculpted plan stays small. Height 0 is the
+ * ground level's floor, and anything past the image's edge is 0.
+ */
+export interface Terrain {
+  /** Feet between nodes. */
+  cellSize: number;
+  /** Feet above (or below, when negative) the ground level's floor, by node. */
+  heights: Record<string, number>;
 }
 
 /** A piece of ground covered with one material. */

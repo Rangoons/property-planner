@@ -3,7 +3,7 @@
 // it was written with; loading one runs the migrations from that version up
 // to the current one, in order.
 import { SCHEMA_VERSION, type Project } from './model';
-import { emptyYard } from './yard';
+import { flatTerrain } from './terrain';
 
 /** Project data as stored, before it is known to fit the current schema. */
 export type StoredProject = Record<string, unknown>;
@@ -29,7 +29,14 @@ export const MIGRATIONS: Migrations = {
     // Version 2 added the yard, which belongs to the plan: every plan gets an empty one.
     1: (project) => ({
       ...project,
-      plans: Array.isArray(project.plans) ? project.plans.map((plan) => ({ ...plan, yard: emptyYard() })) : project.plans,
+      plans: Array.isArray(project.plans) ? project.plans.map((plan) => ({ ...plan, yard: { surfaces: [] } })) : project.plans,
+    }),
+    // Version 3 gave the yard its terrain: every yard starts flat.
+    2: (project) => ({
+      ...project,
+      plans: Array.isArray(project.plans)
+        ? project.plans.map((plan) => ({ ...plan, yard: { ...plan.yard, terrain: flatTerrain() } }))
+        : project.plans,
     }),
   },
 };
@@ -114,5 +121,11 @@ function isYard(yard: unknown): boolean {
     const geometry = s.geometry;
     return isRecord(geometry) && geometry.kind === 'shape' && isArrayOf(geometry.outline, isVec2) && (geometry.outline as unknown[]).length >= 3;
   };
-  return isArrayOf(yard.surfaces, isSurface);
+  const isTerrain = (t: unknown) =>
+    isRecord(t) &&
+    isNumber(t.cellSize) &&
+    t.cellSize > 0 &&
+    isRecord(t.heights) &&
+    Object.entries(t.heights).every(([key, height]) => /^-?\d+,-?\d+$/.test(key) && isNumber(height));
+  return isArrayOf(yard.surfaces, isSurface) && isTerrain(yard.terrain);
 }

@@ -8,13 +8,14 @@
 import { centroid, signedArea } from './geometry';
 import type { Id, Surface, SwatchId, Vec2, Yard } from './model';
 import { swatchById } from './swatches';
+import { flatTerrain } from './terrain';
 import { formatArea, formatLength } from './units';
 
 /** Outdoor points snap to a 1 ft grid, at any angle. */
 export const OUTDOOR_GRID = 1;
 
 /** A plan's yard before anything is drawn in it. */
-export const emptyYard = (): Yard => ({ surfaces: [] });
+export const emptyYard = (): Yard => ({ surfaces: [], terrain: flatTerrain() });
 
 /** Snaps a point to the outdoor grid. */
 export function snapOutdoor(point: Vec2): Vec2 {

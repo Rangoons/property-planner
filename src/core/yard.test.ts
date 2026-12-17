@@ -392,6 +392,8 @@ describe('the yard and plans', () => {
   });
 });
 
+const flat = { surfaces: [], terrain: { cellSize: 4, heights: {} } };
+
 describe('a project saved before the yard', () => {
   /** What the app saved before: schema version 1, with no yard on its plans. */
   function oldProject() {
@@ -410,7 +412,7 @@ describe('a project saved before the yard', () => {
     const old = oldProject();
     const project = migrateProject({ ...old, plans: [old.plans[0], { ...old.plans[0], id: 'plan-2', name: 'Other' }] });
 
-    expect(project.plans.map((plan) => plan.yard)).toEqual([{ surfaces: [] }, { surfaces: [] }]);
+    expect(project.plans.map((plan) => plan.yard)).toEqual([flat, flat]);
   });
 
   it('can then be drawn on, with undo', () => {
@@ -429,7 +431,8 @@ describe('a project saved before the yard', () => {
 
     expect(broken({})).toThrow(ProjectFileError);
     expect(broken({ surfaces: [{ id: 's', material: 'surface.lawn', geometry: { kind: 'shape', outline: [{ x: 0, y: 0 }] } }] })).toThrow(ProjectFileError);
-    expect(broken({ surfaces: [] })).not.toThrow();
+    expect(broken({ surfaces: [] })).toThrow(ProjectFileError);
+    expect(broken({ surfaces: [], terrain: flat.terrain })).not.toThrow();
   });
 });
 

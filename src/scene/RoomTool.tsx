@@ -17,8 +17,8 @@ export function GroundInput({ yard = false }: { yard?: boolean }) {
   const active = useEditorQuery(
     (q) =>
       yard
-        ? q.activeTool() === 'surface' || q.isDraggingSurface()
-        : (isDrawingTool(q.activeTool()) && q.activeTool() !== 'surface') || (q.isDraggingItem() && !q.isDraggingSurface()),
+        ? q.activeTool() === 'surface' || q.activeTool() === 'terrain' || q.isDraggingSurface()
+        : (isDrawingTool(q.activeTool()) && q.activeTool() !== 'surface' && q.activeTool() !== 'terrain') || (q.isDraggingItem() && !q.isDraggingSurface()),
     [yard],
   );
   const lastPoint = useRef<Vec2 | null>(null);
@@ -42,8 +42,9 @@ export function GroundInput({ yard = false }: { yard?: boolean }) {
       (e.target as Element | null)?.setPointerCapture?.(e.pointerId);
     }
     e.stopPropagation();
-    // A door or window goes where the pointer meets a wall, not on the ground behind it.
-    const nearest = isMovingOpening() ? e.intersections[0]?.point : undefined;
+    // A door or window goes where the pointer meets a wall, not on the ground behind it;
+    // the terrain brush where it meets the hill the user sees, not the flat ground behind.
+    const nearest = isMovingOpening() ? e.intersections[0]?.point : e.intersections.find((hit) => hit.object.userData.terrain)?.point;
     const point = fromScene(nearest ?? e.point);
     lastPoint.current = point;
     toolEvent({ type, point });

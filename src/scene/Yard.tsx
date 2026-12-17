@@ -1,10 +1,13 @@
 import { Html } from '@react-three/drei';
 import type { ThreeEvent } from '@react-three/fiber';
 import { useMemo } from 'react';
-import { Shape, Vector2 } from 'three';
+import { BufferGeometry, Float32BufferAttribute, Shape, Vector2 } from 'three';
+import { inExtentFrame, type TerrainExtent } from '../core/terrain';
+import type { TerrainMesh } from '../core/editor';
 import type { SurfaceView } from '../core/yard';
 import { swatchById } from '../core/swatches';
 import { toolEvent, useEditorQuery } from '../store';
+import { useSatelliteTexture } from './Ground';
 import { fromScene, toScene } from './coords';
 import { pickOnClick } from './picking';
 
@@ -23,9 +26,70 @@ export function Yard() {
   if (!shown) return null;
   return (
     <group>
+      <Terrain />
       <Surfaces />
       <SurfaceToolPreview />
+      <BrushCursor />
     </group>
+  );
+}
+
+const GRASS = '#7f9a5c';
+
+/**
+ * The sculpted ground, laid over the flat ground (which is cut away under
+ * it): the satellite image on the hills, or grass when the image is off. It
+ * leaves out the house's footprint, so lowered ground shows the basement wall.
+ */
+function Terrain() {
+  const mesh = useEditorQuery((q) => q.terrainMesh());
+  const image = useEditorQuery((q) => q.groundImage());
+  const satelliteShown = useEditorQuery((q) => q.satelliteShown());
+  const texture = useSatelliteTexture();
+  const geometry = useMemo(() => (mesh ? terrainGeometry(mesh, image) : null), [mesh, image]);
+  if (!geometry) return null;
+  const textured = texture !== null && satelliteShown && image !== null;
+  return (
+    <mesh geometry={geometry} receiveShadow userData={{ terrain: true }} onClick={pickOnClick(() => ({ kind: 'ground' }))}>
+      {textured ? <meshStandardMaterial map={texture} roughness={1} /> : <meshStandardMaterial color={GRASS} roughness={1} />}
+    </mesh>
+  );
+}
+
+function terrainGeometry(mesh: TerrainMesh, image: TerrainExtent | null): BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  for (let v = 0; v < mesh.positions.length; v += 3) {
+    const x = mesh.positions[v]!;
+    const y = mesh.positions[v + 1]!;
+    // Plan (x, y) at height h is Three.js (x, h, -y).
+    positions.push(x, mesh.positions[v + 2]!, -y);
+    if (image) {
+      const local = inExtentFrame(image, { x, y });
+      uvs.push(local.x / image.widthFeet + 0.5, local.y / image.heightFeet + 0.5);
+    }
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  if (image) geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(mesh.indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+/** A ring on the ground showing where the brush would land and how far it reaches. */
+function BrushCursor() {
+  const cursor = useEditorQuery((q) => q.brushCursor());
+  const height = useEditorQuery((q) => {
+    const c = q.brushCursor();
+    return c ? q.groundHeight(c.center) : 0;
+  });
+  if (!cursor) return null;
+  return (
+    <mesh position={toScene(cursor.center, height + 0.15)} rotation={[-Math.PI / 2, 0, 0]} renderOrder={2}>
+      <ringGeometry args={[Math.max(cursor.radius - 0.3, 0), cursor.radius, 48]} />
+      <meshBasicMaterial color={cursor.brush === 'raise' ? '#3d8bfd' : '#e07a2f'} transparent opacity={0.8} depthWrite={false} />
+    </mesh>
   );
 }
 
