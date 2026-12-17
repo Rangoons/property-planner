@@ -97,6 +97,10 @@ describe('a bad file', () => {
     const noPlans = await goodFile();
     noPlans.project.plans = [];
     await rejects(JSON.stringify(noPlans), /damaged/);
+
+    const badDate = await goodFile();
+    badDate.project.lastExportedAt = 'not a date';
+    await rejects(JSON.stringify(badDate), /damaged/);
   });
 
   it('is rejected when the image is missing', async () => {

@@ -73,3 +73,17 @@ describe('undoing and redoing', () => {
     expect(playSession([...renames, ...undos]).activePlan().name).toBe('Plan 1');
   });
 });
+
+describe('a wall command that changes nothing', () => {
+  it('leaves no undo step', () => {
+    const query = playSession([...firstRoom, ...firstRoom, 'undo']);
+
+    expect(query.wallSolids()).toEqual([]);
+  });
+
+  it('keeps what could be redone', () => {
+    const query = playSession([...firstRoom, ...secondRoom, 'undo', ...firstRoom]);
+
+    expect(query.canRedo()).toBe(true);
+  });
+});

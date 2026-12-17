@@ -335,7 +335,6 @@ export type Command =
   | { type: 'setItemSize'; itemId: Id; width?: number; height?: number }
   /** Gives the whole run of the item a countertop swatch. */
   | { type: 'setRunCountertop'; itemId: Id; countertop: SwatchId }
-  /** Sets the seating overhang of the item's run, used when the run is an island; 0 for none. */
   /**
    * Sets cabinet door style, color or hardware: for the whole kitchen (the
    * cabinet's level) by default, where every cabinet without its own setting
@@ -344,6 +343,7 @@ export type Command =
   | { type: 'setCabinetLook'; itemId: Id; look: Partial<CabinetLook>; justThisCabinet?: boolean }
   /** Removes a cabinet's own settings so it matches the kitchen again. */
   | { type: 'matchKitchen'; itemId: Id }
+  /** Sets the seating overhang of the item's run, used when the run is an island; 0 for none. */
   | { type: 'setRunSeating'; itemId: Id; inches: number }
   /** Picks one of an item's catalog options, such as an appliance's finish. Ignored for a choice the option doesn't offer. */
   | { type: 'setItemOption'; itemId: Id; option: string; choice: string }
@@ -578,7 +578,6 @@ export function createEditor(options: EditorOptions = {}): Editor {
   let picked: Partial<Record<ActiveTool, SwatchId>> = {};
   let justThisWall = false;
   let drag: { from: Vec2; to: Vec2 } | null = null;
-  /** The catalog item being placed, and where it would land (null until the pointer is over the plan). */
   /**
    * The catalog item being placed: the turn the user gave it, where the
    * pointer is, and where it would land (null until the pointer is over the plan).
@@ -939,6 +938,9 @@ export function createEditor(options: EditorOptions = {}): Editor {
       if (activeTool === 'paint' && picked.paint && target.kind === 'wall') {
         const face = { wallId: target.wallId, side: target.face };
         const accent = justThisWall || event.modifier === true;
+        // Siding covers an outside face, so painting it would change nothing you can see.
+        const level = activeLevels(state.project).find((l) => l.walls.some((w) => w.id === face.wallId));
+        if (level && isOutsideFace(level, face)) return;
         if (run({ type: accent ? 'paintWall' : 'paintRoom', face, paint: picked.paint })) notify();
       }
       if (activeTool === 'siding' && picked.siding && target.kind === 'wall') {
@@ -1247,6 +1249,13 @@ export function createEditor(options: EditorOptions = {}): Editor {
     },
     replaceProject(project) {
       state = { project, setup: null, selection: null, currentLevelId: null };
+      activeTool = 'select';
+      placing = null;
+      placingOpening = null;
+      moving = null;
+      movingOpening = null;
+      sinkTarget = null;
+      dropClickPending = false;
       sizeEdit = null;
       preview = null;
       wallDrag = null;
@@ -1756,15 +1765,15 @@ function mapLevels(project: Project, edit: (level: Level) => Level): Project {
   return changed ? { ...project, plans } : project;
 }
 
+function isOutsideFace(level: Level, face: WallFace): boolean {
+  return outsideWallFaces(level).some((f) => f.wallId === face.wallId && f.side === face.side);
+}
+
 /**
  * Edits the first level of the active plan that passes `test`. Other plans
  * share level ids, so they are left alone. Returns the same project if
  * nothing changed.
  */
-function isOutsideFace(level: Level, face: WallFace): boolean {
-  return outsideWallFaces(level).some((f) => f.wallId === face.wallId && f.side === face.side);
-}
-
 function editActiveLevel(project: Project, test: (level: Level) => boolean, edit: (level: Level) => Level): Project {
   const plan = project.plans.find((p) => p.id === project.activePlanId);
   const level = plan?.levels.find(test);
@@ -1781,19 +1790,24 @@ function editActiveLevel(project: Project, test: (level: Level) => boolean, edit
  * plan is touched.
  */
 function editWalls(project: Project, levelId: Id, newId: IdGenerator, edit: (level: Level) => Level): Project {
+  const plan = activePlanOf(project);
+  const level = plan.levels.find((l) => l.id === levelId);
+  if (!level) return project;
+  const otherRoomNames = plan.levels.filter((l) => l.id !== levelId).flatMap((l) => l.rooms.map((r) => r.name));
+  const edited = edit(level);
+  // A command that leaves the walls as they were changes nothing at all.
+  if (edited === level || (sameJson(edited.corners, level.corners) && sameJson(edited.walls, level.walls))) return project;
+  const next = syncRooms(level, refitOpenings(level, edited), newId, otherRoomNames);
   return {
     ...project,
-    plans: project.plans.map((plan) => {
-      if (plan.id !== project.activePlanId || !plan.levels.some((l) => l.id === levelId)) return plan;
-      const otherRoomNames = plan.levels.filter((l) => l.id !== levelId).flatMap((l) => l.rooms.map((r) => r.name));
-      return {
-        ...plan,
-        levels: plan.levels.map((level) =>
-          level.id === levelId ? syncRooms(level, refitOpenings(level, edit(level)), newId, otherRoomNames) : level,
-        ),
-      };
-    }),
+    plans: project.plans.map((p) =>
+      p === plan ? { ...plan, levels: plan.levels.map((l) => (l === level ? next : l)) } : p,
+    ),
   };
+}
+
+function sameJson(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
 }
 
 /** Changes the active plan; returns the same project if the plan didn't change. */

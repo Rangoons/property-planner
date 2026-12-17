@@ -180,3 +180,31 @@ describe('rooms and walls', () => {
     expect(redone.roomLabels().map((r) => r.name)).toEqual(['Room 1', 'Room 2']);
   });
 });
+
+describe('a wall overlapping an existing wall at both ends', () => {
+  it('splits the existing wall once per meeting point, keeping every wall', () => {
+    const query = playSession([
+      ...drawWall(p(0, 0), p(10, 0)),
+      ...drawWall(p(2, 0), p(4, 0)),
+    ]);
+
+    expect(wallLines(query)).toEqual(['0,0 → 2,0', '2,0 → 4,0', '4,0 → 10,0']);
+    const ids = query.wallSolids().map((w) => w.wallId);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('shares the wall when a closet is drawn against it with the Room tool', () => {
+    const query = playSession([
+      ...drawRoom(p(0, 0), p(10, 10)),
+      ...drawRoom(p(2, 0), p(4, -3)),
+    ]);
+
+    expect(wallLines(query)).toEqual([
+      '0,0 → 0,10', '0,0 → 2,0', '0,10 → 10,10', '10,0 → 10,10',
+      '2,-3 → 2,0', '2,-3 → 4,-3', '2,0 → 4,0', '4,-3 → 4,0', '4,0 → 10,0',
+    ]);
+    const ids = query.wallSolids().map((w) => w.wallId);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(query.roomLabels()).toHaveLength(2);
+  });
+});

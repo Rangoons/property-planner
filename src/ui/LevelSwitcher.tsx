@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { dispatch, useEditorQuery } from '../store';
+import { useEffect, useRef, useState } from 'react';
+import { useDismiss } from './useDismiss';
+import { dispatch, shortcutBlocked, useEditorQuery } from '../store';
 import { setFadeLowerLevels, useFadeLowerLevels } from '../scene/levelFadeStore';
 import { RenameField } from './PlanSwitcher';
 import { SizeInput } from './SidePanel';
@@ -22,8 +23,7 @@ export function LevelSwitcher() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || (e.key !== 'PageUp' && e.key !== 'PageDown')) return;
-      const target = e.target as HTMLElement | null;
-      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (shortcutBlocked(e)) return;
       e.preventDefault();
       dispatch({ type: e.key === 'PageUp' ? 'levelUp' : 'levelDown' });
     };
@@ -48,10 +48,13 @@ export function LevelSwitcher() {
     dispatch({ type: 'deleteLevel', levelId: current.id });
   };
 
+  const menuRef = useRef<HTMLDivElement>(null);
+  useDismiss(menuRef, open, close);
+
   const ceiling = levels.find((l) => l.id === current.id)?.ceilingText ?? '';
 
   return (
-    <div className="menu plan-switcher level-switcher">
+    <div className="menu plan-switcher level-switcher" ref={menuRef}>
       <button
         type="button"
         aria-label="Level down"

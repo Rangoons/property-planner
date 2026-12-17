@@ -17,10 +17,16 @@ export function Ground() {
   useEffect(() => {
     setTexture(null);
     if (!url) return;
-    const loaded = new TextureLoader().load(url, () => setTexture(loaded));
+    let cancelled = false;
+    const loaded = new TextureLoader().load(url, () => {
+      if (!cancelled) setTexture(loaded);
+    });
     loaded.colorSpace = SRGBColorSpace;
     loaded.anisotropy = 8;
-    return () => loaded.dispose();
+    return () => {
+      cancelled = true;
+      loaded.dispose();
+    };
   }, [url]);
 
   // Below ground level, the ground would hide the level being worked on.

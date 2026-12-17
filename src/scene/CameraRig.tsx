@@ -2,7 +2,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect } from 'react';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { cameraPose, orbit, pan, readWheel, tick, zoomBy } from '../core/camera';
-import { currentElevation, isDraggingItem, isDraggingWall, isDrawingToolActive } from '../store';
+import { currentElevation, shortcutBlocked, isDraggingItem, isDraggingWall, isDrawingToolActive } from '../store';
 import { cameraActions, updateCamera, useCameraStore } from './cameraStore';
 import { toThree } from './coords';
 
@@ -96,8 +96,7 @@ export function CameraRig() {
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
-      const target = event.target as HTMLElement | null;
-      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (shortcutBlocked(event)) return;
       const action = KEY_ACTIONS[event.key.toLowerCase()];
       if (!action) return;
       event.preventDefault();

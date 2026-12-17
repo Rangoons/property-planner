@@ -53,7 +53,7 @@ export function formatLength(feet: number): string {
   return `${sign}${ft}' ${inches}"`;
 }
 
-/** Formats an area in square feet, rounded to a whole number: `120 sq ft`. */
+/** Formats an area in square feet, rounded to a whole number with thousands separators: `1,200 sq ft`. */
 export function formatArea(squareFeet: number): string {
-  return `${Math.round(squareFeet)} sq ft`;
+  return `${Math.round(squareFeet).toLocaleString('en-US')} sq ft`;
 }

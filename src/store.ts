@@ -26,15 +26,16 @@ let storage: ProjectStorage<Blob> = createIndexedDbStorage();
 
 const useEditorStore = create<{ version: number }>(() => ({ version: 0 }));
 
-// Images uploaded this session that the project may no longer use.
-const uploadedImageIds = new Set<Id>();
-
 /**
  * Restores the saved project, or starts a new one on first run, and saves
- * every change from then on. Call once, before rendering.
+ * every change from then on. Call once, before rendering. Rejects with a
+ * ProjectFileError, saving nothing, when the saved project can't be read;
+ * call again to retry.
  */
 export async function startEditor(): Promise<void> {
   const opened = await openEditor(storage).catch((error: unknown) => {
+    // A saved project that can't be read is left alone, and reported to the user.
+    if (error instanceof ProjectFileError) throw error;
     // Without IndexedDB the app still works, but nothing is kept.
     console.error('Could not open saved data; changes will not be saved', error);
     storage = createMemoryStorage();
@@ -46,16 +47,6 @@ export async function startEditor(): Promise<void> {
   if (readSnooze() === undefined) dismissExportReminder();
 
   editor.subscribe(() => useEditorStore.setState((s) => ({ version: s.version + 1 })));
-
-  editor.subscribe(() => {
-    if (editor.query.setup()) return;
-    const keep = editor.query.project().site.imageId;
-    for (const id of uploadedImageIds) {
-      if (id === keep) continue;
-      uploadedImageIds.delete(id);
-      void storage.delete(id);
-    }
-  });
 
   // Save a pending change before the page goes away.
   const autosave = startAutosave(editor, storage, {
@@ -72,9 +63,12 @@ export async function startEditor(): Promise<void> {
   });
 }
 
-/** Puts an uploaded image in storage and returns once it is saved. */
+/**
+ * Puts an uploaded image in storage and returns once it is saved. Images the
+ * project no longer uses are not deleted during the session, because undo and
+ * redo can bring them back; openEditor clears them out at the next launch.
+ */
 export async function storeImage(id: Id, image: Blob): Promise<void> {
-  uploadedImageIds.add(id);
   await storage.put(id, image);
 }
 
@@ -86,6 +80,16 @@ export async function storeImage(id: Id, image: Blob): Promise<void> {
 export function useEditorQuery<T>(select: (query: Queries) => T, deps: readonly unknown[] = []): T {
   const version = useEditorStore((state) => state.version);
   return useMemo(() => select(editor.query), [version, ...deps]);
+}
+
+/**
+ * Whether a global keyboard shortcut should be ignored: while the Property
+ * Setup is open, or while the key is going to a text field.
+ */
+export function shortcutBlocked(event: KeyboardEvent): boolean {
+  if (editor.query.setup()) return true;
+  const target = event.target as HTMLElement | null;
+  return !!target?.closest('input, textarea, select, [contenteditable="true"]');
 }
 
 export function dispatch(command: Command): void {
@@ -238,7 +242,6 @@ export async function readImportFile(file: File): Promise<ProjectFile<Blob>> {
 
 /** Replaces the current project with one read from a file. */
 export async function importProject(file: ProjectFile<Blob>): Promise<void> {
-  uploadedImageIds.clear();
   await importProjectFile(editor, storage, file);
 }
 

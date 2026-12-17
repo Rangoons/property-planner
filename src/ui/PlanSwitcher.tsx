@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Id } from '../core/model';
-import { dispatch, useEditorQuery } from '../store';
+import { useDismiss } from './useDismiss';
+import { dispatch, shortcutBlocked, useEditorQuery } from '../store';
 
 /** The plan menu in the top bar: switch, duplicate, rename and delete plans. */
 export function PlanSwitcher() {
@@ -14,8 +15,7 @@ export function PlanSwitcher() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.key.toLowerCase() !== 'p') return;
-      const target = e.target as HTMLElement | null;
-      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (shortcutBlocked(e)) return;
       e.preventDefault();
       dispatch({ type: 'switchToNextPlan' });
     };
@@ -39,10 +39,13 @@ export function PlanSwitcher() {
     dispatch({ type: 'deletePlan', planId: active.id });
   };
 
+  const menuRef = useRef<HTMLDivElement>(null);
+  useDismiss(menuRef, open, close);
+
   const renamingId = renaming === 'active' ? active.id : renaming;
 
   return (
-    <div className="menu plan-switcher">
+    <div className="menu plan-switcher" ref={menuRef}>
       <button
         type="button"
         aria-haspopup="menu"

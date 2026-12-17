@@ -12,7 +12,7 @@ import {
 } from '../core/cabinetLooks';
 import { CABINET_COLORS, COUNTERTOPS } from '../core/swatches';
 import { formatLength } from '../core/units';
-import { cancelSize, commitSize, dispatch, rotate, selectTool, typeSize, useEditorQuery } from '../store';
+import { cancelSize, shortcutBlocked, commitSize, dispatch, rotate, selectTool, typeSize, useEditorQuery } from '../store';
 
 const deleteSelection = () => dispatch({ type: 'deleteSelection' });
 
@@ -32,8 +32,7 @@ export function SidePanel() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const target = e.target as HTMLElement | null;
-      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (shortcutBlocked(e)) return;
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
         deleteSelection();
