@@ -124,6 +124,15 @@ describe('decks in a project file', () => {
     await expect(readProjectFile(JSON.stringify(file), codec)).rejects.toThrow(ProjectFileError);
   });
 
+  it.each([['not a list', 'all'], ['not ids', [1, 2]]])('are refused with a railing switch-off list that is %s', async (_, railingOff) => {
+    const { editor, storage } = await builtProject();
+    play(editor, drawDeck(p(25, 0), p(37, 10)));
+    const file = JSON.parse(await exportProjectFile(editor, storage, codec, NOW));
+    file.project.plans[0].levels[0].decks[0].railingOff = railingOff;
+
+    await expect(readProjectFile(JSON.stringify(file), codec)).rejects.toThrow(ProjectFileError);
+  });
+
   it('are refused when damaged', async () => {
     const { editor, storage } = await builtProject();
     play(editor, drawDeck(p(25, 0), p(37, 10)));

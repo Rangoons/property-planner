@@ -452,6 +452,9 @@ export function swatchById(id: SwatchId): Swatch | undefined {
   return byId.get(id)?.swatch;
 }
 
+/** The name to show for a swatch, or the id itself when there is no such swatch. */
+export const swatchName = (id: SwatchId): string => swatchById(id)?.name ?? id;
+
 /** The set a swatch belongs to, or undefined for an unknown id. */
 export function swatchSetOf(id: SwatchId): SwatchSet | undefined {
   return byId.get(id)?.set;

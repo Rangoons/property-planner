@@ -3,6 +3,9 @@ import type { Vec2 } from './model';
 /** Points snap to a 6" grid. */
 export const GRID_SIZE = 0.5;
 
+/** A distance along a wall or fence snapped to the grid. */
+export const snapOffset = (n: number) => Math.round(n / GRID_SIZE) * GRID_SIZE + 0;
+
 export function snapToGrid(point: Vec2): Vec2 {
   const snap = (n: number) => Math.round(n / GRID_SIZE) * GRID_SIZE + 0; // + 0 turns -0 into 0
   return { x: snap(point.x), y: snap(point.y) };

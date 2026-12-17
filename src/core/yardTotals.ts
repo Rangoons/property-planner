@@ -5,7 +5,7 @@
 
 import { FENCE_STYLE_IDS, FENCE_STYLES, fenceRunLength } from './fences';
 import type { FenceStyle, SwatchId, Yard } from './model';
-import { swatchById } from './swatches';
+import { swatchName } from './swatches';
 import { surfaceViews } from './yard';
 
 /** Total fence length in feet by style, only for styles the yard uses, in the order the Yard tab offers them. */
@@ -23,5 +23,5 @@ export function surfaceTotals(yard: Yard): { material: SwatchId; name: string; a
   for (const surface of surfaceViews(yard)) {
     totals.set(surface.material, (totals.get(surface.material) ?? 0) + surface.area);
   }
-  return [...totals].map(([material, area]) => ({ material, name: swatchById(material)?.name ?? material, area }));
+  return [...totals].map(([material, area]) => ({ material, name: swatchName(material), area }));
 }

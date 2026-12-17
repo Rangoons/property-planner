@@ -6,6 +6,7 @@ import { catalogEntry, COUNTERTOP_THICKNESS, type RunRole } from './catalog';
 import { boxIn, footprintsTouch, fromFrame, unionBoxes, type Box, type Frame } from './footprints';
 import { againstWall, footprintOf, itemViews, type ItemView } from './items';
 import type { Id, Level, SwatchId, Vec2 } from './model';
+import { tidy } from './geometry';
 import { sinkCutout } from './sinks';
 import { DEFAULT_COUNTERTOP } from './swatches';
 
@@ -173,7 +174,6 @@ function footprintOfBox(frame: Frame, box: Box) {
   };
 }
 
-const tidy = (n: number) => Math.round(n * 1e6) / 1e6 + 0;
 
 function pieceOf(frame: Frame, box: Box): CountertopPiece {
   const f = footprintOfBox(frame, box);

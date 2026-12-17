@@ -4,6 +4,7 @@
 // from them, never stored.
 
 import type { Id, Item, Plan, Vec2 } from './model';
+import { tidy } from './geometry';
 
 export const STAIRS_ID = 'stairs.straight';
 
@@ -79,7 +80,6 @@ export interface FloorHole {
   outline: Vec2[];
 }
 
-const tidy = (n: number) => Math.round(n * 1e6) / 1e6 + 0;
 
 /** The corners of a width × depth footprint centered at `center`, turned by `rotationDeg`, counterclockwise. */
 export function footprintOutline(center: Vec2, width: number, depth: number, rotationDeg: number): Vec2[] {

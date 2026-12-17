@@ -7,7 +7,7 @@
 // from walls. Every function here takes decks and returns the next ones, or
 // the same array when nothing changes, so the editor can tell a no-op from an edit.
 
-import { EPSILON, signedArea } from './geometry';
+import { EPSILON, signedArea, tidy } from './geometry';
 import { gapsOn, keepSteps, shiftSteps, stepsViews, type DeckStepsView, type Span, type StepsMove } from './deckSteps';
 import { TOUCH_EPSILON, unionBoxes, type Box } from './footprints';
 import type { Deck, DeckRect, Id, Level, SwatchId, Vec2 } from './model';
@@ -27,7 +27,6 @@ const MIN_POST_HEIGHT = 0.05;
 export const MIN_DECK_SIDE = GRID_SIZE;
 export const MAX_DECK_SIDE = 100;
 
-const tidy = (n: number) => Math.round(n * 1e6) / 1e6 + 0;
 
 /** The rectangle between two opposite corners, or null when it has no width or no length. */
 export function newDeckRect(id: Id, from: Vec2, to: Vec2): DeckRect | null {

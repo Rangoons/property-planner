@@ -7,8 +7,9 @@
 
 import { groundProfile, profileBetween, type GroundSample } from './draping';
 import type { Fence, FenceOpening, FenceOpeningStyle, FenceStyle, Id, Terrain, Vec2, Yard } from './model';
+import { EPSILON, samePoint, tidy } from './geometry';
 import { terrainHeight } from './terrain';
-import { formatLength, GRID_SIZE } from './units';
+import { formatLength, snapOffset } from './units';
 
 /** A fence style: what it is called, how tall it starts out, and how far apart its posts stand. */
 export interface FenceStyleInfo {
@@ -37,9 +38,6 @@ export const MIN_FENCE_HEIGHT = 0.5;
 /** The shortest a segment can be typed, in feet. */
 export const MIN_FENCE_SEGMENT = 0.5;
 
-const EPSILON = 1e-6;
-const tidy = (n: number) => Math.round(n * 1e6) / 1e6 + 0;
-const samePoint = (a: Vec2, b: Vec2) => Math.abs(a.x - b.x) < EPSILON && Math.abs(a.y - b.y) < EPSILON;
 
 /** One straight run of a fence between two of its points. */
 export interface FenceSegment {
@@ -509,7 +507,6 @@ const takenBy = (fence: Fence, ignoreId?: Id): [number, number][] =>
     .filter((o) => o.id !== ignoreId)
     .map((o): [number, number] => [o.offset - o.width / 2, o.offset + o.width / 2]);
 
-const snapOffset = (n: number) => Math.round(n / GRID_SIZE) * GRID_SIZE + 0;
 
 /**
  * Where a gate or gap `width` wide, dropped at `point`, lands: on the

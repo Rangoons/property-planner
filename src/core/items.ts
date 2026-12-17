@@ -5,11 +5,11 @@ import { cabinetLook, isCabinet, type CabinetLookView } from './cabinetLooks';
 import { catalogEntry, type CatalogEntry, type ItemSize } from './catalog';
 import { boxIn, fromFrame, overlap, quarterTurns, TOUCH_EPSILON, type Footprint, type Frame } from './footprints';
 import type { Id, Item, Level, Vec2 } from './model';
+import { EPSILON, tidy } from './geometry';
 import { sinkIn, type SinkView } from './sinks';
 import { isStairs, stairSteps, type StairSteps } from './stairs';
 import { snapToGrid } from './units';
 
-const EPSILON = 1e-6;
 
 /** How close an item's edge must come to a wall's face to be pulled flush, in feet. */
 export const WALL_SNAP_DISTANCE = 1;
@@ -104,7 +104,6 @@ export function resizeItem(item: Item, entry: CatalogEntry, change: { width?: nu
 }
 
 /** Rounds away floating-point noise from turning by sines and cosines. */
-const tidy = (n: number) => Math.round(n * 1e6) / 1e6 + 0;
 
 const dot = (a: Vec2, b: Vec2) => a.x * b.x + a.y * b.y;
 

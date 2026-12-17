@@ -2,13 +2,12 @@
 // into the graph so walls never overlap or cross: they meet at shared corners.
 
 import type { Corner, Id, Level, SwatchId, Vec2, Wall, WallFace, WallFinish, WallSide } from './model';
+import { EPSILON, samePoint } from './geometry';
 import type { IdGenerator } from './project';
 import { DEFAULT_WALL_THICKNESS } from './project';
 import { GRID_SIZE, snapToGrid } from './units';
 
-const EPSILON = 1e-6;
 
-const samePoint = (a: Vec2, b: Vec2) => Math.abs(a.x - b.x) < EPSILON && Math.abs(a.y - b.y) < EPSILON;
 const cross = (a: Vec2, b: Vec2) => a.x * b.y - a.y * b.x;
 const sub = (a: Vec2, b: Vec2): Vec2 => ({ x: a.x - b.x, y: a.y - b.y });
 const lerp = (a: Vec2, b: Vec2, t: number): Vec2 => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });

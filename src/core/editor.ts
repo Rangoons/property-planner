@@ -2441,7 +2441,6 @@ export function createEditor(options: EditorOptions = {}): Editor {
       movingSurface = null;
       movingDeck = null;
       movingSteps = null;
-    movingSteps = null;
       stroke = null;
       movingYardItem = null;
       wallDrag = null;
@@ -2550,7 +2549,6 @@ export function createEditor(options: EditorOptions = {}): Editor {
       movingSurface = null;
       movingDeck = null;
       movingSteps = null;
-    movingSteps = null;
       movingFencePoint = null;
       placingGate = null;
       movingGate = null;
@@ -2578,6 +2576,34 @@ export function createEditor(options: EditorOptions = {}): Editor {
  */
 function isRecorded(command: Command): boolean {
   return command.type !== 'switchPlan' && command.type !== 'switchToNextPlan';
+}
+
+/** The command that deletes what is selected; null for a selection that can't be deleted (a deck edge). */
+function deletionOf(selection: Selection): Command | null {
+  switch (selection.kind) {
+    case 'wall':
+      return { type: 'deleteWall', wallId: selection.id };
+    case 'room':
+      return { type: 'deleteRoom', roomId: selection.id };
+    case 'opening':
+      return { type: 'deleteOpening', openingId: selection.id };
+    case 'deck':
+      return { type: 'deleteDeckRect', rectId: selection.rectId };
+    case 'deckSteps':
+      return { type: 'deleteDeckSteps', stepsId: selection.id };
+    case 'deckEdge':
+      return null;
+    case 'surface':
+      return { type: 'deleteSurface', surfaceId: selection.id };
+    case 'fenceOpening':
+      return { type: 'deleteFenceOpening', openingId: selection.id };
+    case 'fence':
+      return { type: 'deleteFence', fenceId: selection.id };
+    case 'yardItem':
+      return { type: 'deleteYardItem', itemId: selection.id };
+    case 'item':
+      return { type: 'deleteItem', itemId: selection.id };
+  }
 }
 
 /** Returns the next state, or the same object when nothing changes. */
@@ -2682,30 +2708,10 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
     }
     case 'deleteSelection': {
       const selection = state.selection;
-      if (!selection || selection.kind === 'deckEdge') return state;
-      const next = applyCommand(
-        state,
-        selection.kind === 'wall'
-          ? { type: 'deleteWall', wallId: selection.id }
-          : selection.kind === 'room'
-            ? { type: 'deleteRoom', roomId: selection.id }
-            : selection.kind === 'opening'
-              ? { type: 'deleteOpening', openingId: selection.id }
-              : selection.kind === 'deck'
-                ? { type: 'deleteDeckRect', rectId: selection.rectId }
-                : selection.kind === 'deckSteps'
-                ? { type: 'deleteDeckSteps', stepsId: selection.id }
-                : selection.kind === 'surface'
-                ? { type: 'deleteSurface', surfaceId: selection.id }
-                : selection.kind === 'fenceOpening'
-                  ? { type: 'deleteFenceOpening', openingId: selection.id }
-                : selection.kind === 'fence'
-                  ? { type: 'deleteFence', fenceId: selection.id }
-                  : selection.kind === 'yardItem'
-                    ? { type: 'deleteYardItem', itemId: selection.id }
-                  : { type: 'deleteItem', itemId: selection.id },
-        newId,
-      );
+      if (!selection) return state;
+      const deletion = deletionOf(selection);
+      if (!deletion) return state;
+      const next = applyCommand(state, deletion, newId);
       return next === state ? state : { ...next, selection: null };
     }
     case 'placeItem': {
