@@ -1781,19 +1781,24 @@ function editActiveLevel(project: Project, test: (level: Level) => boolean, edit
  * plan is touched.
  */
 function editWalls(project: Project, levelId: Id, newId: IdGenerator, edit: (level: Level) => Level): Project {
+  const plan = activePlanOf(project);
+  const level = plan.levels.find((l) => l.id === levelId);
+  if (!level) return project;
+  const otherRoomNames = plan.levels.filter((l) => l.id !== levelId).flatMap((l) => l.rooms.map((r) => r.name));
+  const edited = edit(level);
+  // A command that leaves the walls as they were changes nothing at all.
+  if (edited === level || (sameJson(edited.corners, level.corners) && sameJson(edited.walls, level.walls))) return project;
+  const next = syncRooms(level, refitOpenings(level, edited), newId, otherRoomNames);
   return {
     ...project,
-    plans: project.plans.map((plan) => {
-      if (plan.id !== project.activePlanId || !plan.levels.some((l) => l.id === levelId)) return plan;
-      const otherRoomNames = plan.levels.filter((l) => l.id !== levelId).flatMap((l) => l.rooms.map((r) => r.name));
-      return {
-        ...plan,
-        levels: plan.levels.map((level) =>
-          level.id === levelId ? syncRooms(level, refitOpenings(level, edit(level)), newId, otherRoomNames) : level,
-        ),
-      };
-    }),
+    plans: project.plans.map((p) =>
+      p === plan ? { ...plan, levels: plan.levels.map((l) => (l === level ? next : l)) } : p,
+    ),
   };
+}
+
+function sameJson(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
 }
 
 /** Changes the active plan; returns the same project if the plan didn't change. */
