@@ -5,10 +5,11 @@
 // Every function here takes a yard and returns the next one, or the same
 // object when nothing changes, so the editor can tell a no-op from an edit.
 
+import { drapePolygon, type DrapedMesh } from './draping';
 import { centroid, signedArea } from './geometry';
-import type { Id, Level, Surface, SurfaceGeometry, SwatchId, Vec2, Yard } from './model';
+import type { Id, Level, Surface, SurfaceGeometry, SwatchId, Terrain, Vec2, Yard } from './model';
 import { swatchById } from './swatches';
-import { flatTerrain } from './terrain';
+import { flatTerrain, terrainHeight } from './terrain';
 import { formatArea, formatLength } from './units';
 
 /** Outdoor points snap to a 1 ft grid, at any angle. */
@@ -232,6 +233,14 @@ export interface SurfaceView {
   center: Vec2;
   /** 0 for the surface at the back, counting up to the one on top. */
   layer: number;
+  /** The ground height at each outline point, in feet. */
+  outlineHeights: number[];
+  /**
+   * The surface laid on the terrain: triangles no bigger than half a terrain
+   * cell, each corner on the ground, covering exactly the outline. Flat ground
+   * gives plain triangles at height 0. Areas and labels stay plan measurements.
+   */
+  mesh: DrapedMesh;
 }
 
 const materialName = (material: SwatchId) => swatchById(material)?.name ?? material;
@@ -246,11 +255,25 @@ export interface SurfaceMove {
   by: Vec2;
 }
 
-/** The surfaces to draw, from the back to the top. */
+/** Each surface's draped mesh and heights, kept until the surface or the terrain changes. */
+const drapedSurfaces = new WeakMap<Surface, { terrain: Terrain; outlineHeights: number[]; mesh: DrapedMesh; outline: Vec2[] }>();
+
+/** The surfaces to draw, from the back to the top, lying on the yard's terrain. */
 export function surfaceViews(yard: Yard, moving?: SurfaceMove | null): SurfaceView[] {
   return yard.surfaces.map((surface, layer) => {
     const shifted = moving?.surfaceId === surface.id ? moved(surface, moving.by) : surface;
-    const outline = surfaceOutline(shifted);
+    let cached = shifted === surface ? drapedSurfaces.get(surface) : undefined;
+    if (!cached || cached.terrain !== yard.terrain) {
+      const outline = surfaceOutline(shifted);
+      cached = {
+        terrain: yard.terrain,
+        outline,
+        outlineHeights: outline.map((corner) => terrainHeight(yard.terrain, corner)),
+        mesh: drapePolygon(outline, yard.terrain),
+      };
+      if (shifted === surface) drapedSurfaces.set(surface, cached);
+    }
+    const { outline, outlineHeights, mesh } = cached;
     const area = Math.abs(signedArea(outline));
     const name = surface.name?.trim() ?? '';
     return {
@@ -264,6 +287,8 @@ export function surfaceViews(yard: Yard, moving?: SurfaceMove | null): SurfaceVi
       center: labelPoint(shifted, outline),
       pathWidth: shifted.geometry.kind === 'path' ? shifted.geometry.width : null,
       layer,
+      outlineHeights,
+      mesh,
     };
   });
 }
