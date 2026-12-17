@@ -166,6 +166,27 @@ export function isDrawingTool(tool: ActiveTool): boolean {
   return tool === 'room' || tool === 'wall' || tool === 'surface' || tool === 'place';
 }
 
+/**
+ * Escape: drops a shape being drawn corner by corner, otherwise puts the
+ * tool down and goes back to Select.
+ */
+export function pressEscape(): void {
+  if (editor.query.surfaceToolPreview()?.kind === 'shape') editor.cancelSize();
+  else editor.selectTool('select');
+}
+
+/** Enter: closes a shape being drawn corner by corner. Returns whether there was one, so the key is only taken then. */
+export function pressEnter(): boolean {
+  if (editor.query.surfaceToolPreview()?.kind !== 'shape') return false;
+  editor.commitSize();
+  return true;
+}
+
+/** Whether Shift locks the active tool's edges to 45° steps, so a Shift-press draws rather than orbits the camera. */
+export function usesShiftLock(): boolean {
+  return editor.query.activeTool() === 'surface';
+}
+
 /** Whether a left-button drag on the ground belongs to a tool (drawing or placing) rather than the camera. */
 export function isDrawingToolActive(): boolean {
   return isDrawingTool(editor.query.activeTool());

@@ -1,8 +1,8 @@
 import { Html } from '@react-three/drei';
 import type { ThreeEvent } from '@react-three/fiber';
 import { useMemo } from 'react';
-import { Shape, Vector2 } from 'three';
-import type { SurfaceView } from '../core/yard';
+import { BufferGeometry, DoubleSide, Shape, Vector2, Vector3 } from 'three';
+import type { SurfaceToolPreview as SurfaceToolPreviewData, SurfaceView } from '../core/yard';
 import { swatchById } from '../core/swatches';
 import { toolEvent, useEditorQuery } from '../store';
 import { fromScene, toScene } from './coords';
@@ -83,10 +83,11 @@ function grab(surfaceId: string) {
   };
 }
 
-/** The rectangle and its size and area shown while dragging out a surface. */
+/** The rectangle, or the shape so far, with its size and area, shown while drawing a surface. */
 function SurfaceToolPreview() {
   const preview = useEditorQuery((q) => q.surfaceToolPreview());
   if (!preview) return null;
+  if (preview.kind === 'shape') return <ShapePreview preview={preview} />;
   const { from, to } = preview;
   const center = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
   const width = Math.max(Math.abs(to.x - from.x), 0.05);
@@ -103,3 +104,42 @@ function SurfaceToolPreview() {
     </group>
   );
 }
+
+/** A shape being clicked out: its filled outline so far, the line to the pointer, and a dot on each corner. */
+function ShapePreview({ preview }: { preview: Extract<SurfaceToolPreviewData, { kind: 'shape' }> }) {
+  const points = [...preview.corners, preview.cursor];
+  const fill = useMemo(() => (points.length >= 3 ? new Shape(points.map((p) => new Vector2(p.x, p.y))) : null), [preview]);
+  const line = useMemo(
+    () => new BufferGeometry().setFromPoints(points.map((p) => new Vector3(...toScene(p, 0.6)))),
+    [preview],
+  );
+  const label = fillCenter(points);
+  return (
+    <group>
+      {fill && (
+        <mesh position={[0, 0.6, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <shapeGeometry args={[fill]} />
+          <meshBasicMaterial color="#3d8bfd" transparent opacity={0.3} depthWrite={false} side={DoubleSide} />
+        </mesh>
+      )}
+      <line>
+        <primitive object={line} attach="geometry" />
+        <lineBasicMaterial color="#3d8bfd" />
+      </line>
+      {preview.corners.map((corner, i) => (
+        <mesh key={i} position={toScene(corner, 0.65)}>
+          <sphereGeometry args={[i === 0 && preview.corners.length >= 3 ? 0.6 : 0.35, 12, 8]} />
+          <meshBasicMaterial color={i === 0 ? '#ffffff' : '#3d8bfd'} />
+        </mesh>
+      ))}
+      <Html position={toScene(label, 0.8)} center className="size-label">
+        {preview.label}
+      </Html>
+    </group>
+  );
+}
+
+const fillCenter = (points: { x: number; y: number }[]) => ({
+  x: points.reduce((sum, p) => sum + p.x, 0) / points.length,
+  y: points.reduce((sum, p) => sum + p.y, 0) / points.length,
+});
