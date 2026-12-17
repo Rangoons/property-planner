@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { drawRoom, playSession } from './testing/session';
-import { formatLength, parseLength } from './units';
+import { formatArea, formatLength, parseLength } from './units';
 
 describe('reading typed sizes', () => {
   it.each([
@@ -66,5 +66,13 @@ describe('formatting lengths in feet and inches', () => {
   it('labels room areas in whole square feet', () => {
     // Inside: 11' 6" × 9' 6" = 109.25 sq ft.
     expect(playSession(drawRoom({ x: 0, y: 0 }, { x: 12, y: 10 })).roomLabels()[0]?.text).toBe('Room 1\n109 sq ft');
+  });
+});
+
+describe('formatting an area', () => {
+  it('rounds to a whole number and groups thousands', () => {
+    expect(formatArea(120.4)).toBe('120 sq ft');
+    expect(formatArea(1200)).toBe('1,200 sq ft');
+    expect(formatArea(12345.6)).toBe('12,346 sq ft');
   });
 });
