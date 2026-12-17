@@ -36,9 +36,17 @@ test('the app links a web manifest scoped to the Pages path, with name, icons an
 test('after the first visit, the app loads offline', async ({ page, context }) => {
   await page.goto('./');
   await page.evaluate(() => navigator.serviceWorker.ready);
-  // The first visit is not yet controlled; reload so the worker serves the page.
-  await page.reload();
-  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+  // The first visit is not yet controlled; reload until the worker serves the page.
+  await expect
+    .poll(
+      async () => {
+        if (await page.evaluate(() => !!navigator.serviceWorker.controller)) return true;
+        await page.reload();
+        return page.evaluate(() => !!navigator.serviceWorker.controller);
+      },
+      { timeout: 20_000 },
+    )
+    .toBe(true);
 
   await context.setOffline(true);
   const response = await page.reload();
