@@ -190,6 +190,7 @@ function SurfaceToolPreview() {
   const preview = useEditorQuery((q) => q.surfaceToolPreview());
   if (!preview) return null;
   if (preview.kind === 'shape') return <ShapePreview preview={preview} />;
+  if (preview.kind === 'path') return <PathPreview preview={preview} />;
   const { from, to } = preview;
   const center = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
   const width = Math.max(Math.abs(to.x - from.x), 0.05);
@@ -201,6 +202,34 @@ function SurfaceToolPreview() {
         <meshBasicMaterial color="#3d8bfd" transparent opacity={0.3} depthWrite={false} />
       </mesh>
       <Html position={toScene(center, 0.8)} center className="size-label">
+        {preview.label}
+      </Html>
+    </group>
+  );
+}
+
+/** A path being clicked out: the ground it would cover, its centerline points, and the last stretch and the area so far. */
+function PathPreview({ preview }: { preview: Extract<SurfaceToolPreviewData, { kind: 'path' }> }) {
+  const fill = useMemo(
+    () => (preview.outline.length >= 3 ? new Shape(preview.outline.map((p) => new Vector2(p.x, p.y))) : null),
+    [preview],
+  );
+  const label = { x: (preview.corners[preview.corners.length - 1]!.x + preview.cursor.x) / 2, y: (preview.corners[preview.corners.length - 1]!.y + preview.cursor.y) / 2 };
+  return (
+    <group>
+      {fill && (
+        <mesh position={[0, 0.6, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <shapeGeometry args={[fill]} />
+          <meshBasicMaterial color="#3d8bfd" transparent opacity={0.3} depthWrite={false} side={DoubleSide} />
+        </mesh>
+      )}
+      {preview.corners.map((corner, i) => (
+        <mesh key={i} position={toScene(corner, 0.65)}>
+          <sphereGeometry args={[0.35, 12, 8]} />
+          <meshBasicMaterial color="#3d8bfd" />
+        </mesh>
+      ))}
+      <Html position={toScene(label, 0.8)} center className="size-label">
         {preview.label}
       </Html>
     </group>

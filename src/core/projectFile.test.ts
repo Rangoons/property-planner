@@ -3,7 +3,7 @@ import { createEditor, type Queries } from './editor';
 import type { Migrations } from './migrations';
 import { exportProjectFile, importProjectFile, ProjectFileError, readProjectFile, type ImageCodec } from './projectFile';
 import { createMemoryStorage } from './storage';
-import { drawRoom, drawSurface, placeItem, play, sequentialIds, type SessionStep } from './testing/session';
+import { drawPath, drawRoom, drawSurface, placeItem, play, sequentialIds, type SessionStep } from './testing/session';
 
 const p = (x: number, y: number) => ({ x, y });
 const next: SessionStep = { command: { type: 'setupNext' } };
@@ -93,6 +93,28 @@ describe('the yard in a project file', () => {
     play(editor, [{ command: { type: 'switchToNextPlan' } }]);
     expect(editor.query.surfaces().map((s) => s.label)).toEqual(['Vegetable garden · 800 sq ft']);
     expect(editor.query.yardItems()).toEqual([]);
+  });
+
+  it('keeps a path as a path, so its width can still be changed', async () => {
+    const source = await builtProject();
+    play(source.editor, drawPath([p(0, 20), p(40, 20), p(40, 50)], { width: 4, material: 'surface.gravel' }));
+    const text = await exportProjectFile(source.editor, source.storage, codec, NOW);
+
+    const editor = createEditor({ newId: sequentialIds() });
+    await importProjectFile(editor, createMemoryStorage<string>(), await readProjectFile(text, codec));
+
+    expect(editor.query.surfaces()).toEqual(source.editor.query.surfaces());
+    play(editor, [{ mode: 'yard' }, { command: { type: 'setPathWidth', surfaceId: editor.query.surfaces()[0]!.surfaceId, width: 8 } }]);
+    expect(editor.query.surfaces()[0]!.pathWidth).toBe(8);
+  });
+
+  it('refuses a file with a path that has no width', async () => {
+    const source = await builtProject();
+    play(source.editor, drawPath([p(0, 20), p(40, 20)], { width: 4 }));
+    const file = JSON.parse(await exportProjectFile(source.editor, source.storage, codec, NOW));
+    delete file.project.plans[0].yard.surfaces[0].geometry.width;
+
+    await expect(readProjectFile(JSON.stringify(file), codec)).rejects.toBeInstanceOf(ProjectFileError);
   });
 
   it('opens empty, with flat terrain, from a file saved before the yard', async () => {

@@ -100,21 +100,30 @@ import {
 } from './walls';
 import {
   addSurface,
+  DEFAULT_PATH_WIDTH,
+  MAX_PATH_WIDTH,
+  MIN_PATH_WIDTH,
   hasSurface,
+  isPath,
   moveSurface,
   outdoorAnchors,
   rectangleOutline,
   removeSurface,
   renameSurface,
   sendSurfaceToBack,
+  setPathWidth,
   setSurfaceMaterial,
-  shapeOutline,
+  pathGeometry,
+  pathPreview,
+  shapeGeometry,
   shapePreview,
+  validGeometry,
   snapOutdoor,
   snapOutdoorPoint,
   surfacePreview,
   surfaceViews,
   type ShapeDraft,
+  type SurfaceKind,
   type SurfaceMove,
   type SurfaceToolPreview,
   type SurfaceView,
@@ -249,6 +258,8 @@ export type SelectionView =
       /** e.g. `2,140 sq ft` */
       area: string;
       label: string;
+      /** The width of a path, e.g. `10'`; null for a shape. */
+      pathWidth: string | null;
     }
   /**
    * A tree or raised bed. A `tree`'s `width` is its canopy and `height` its
@@ -289,7 +300,8 @@ export const STAIRS_NEED_LEVEL_ABOVE =
  * A size field in the side panel: a selected wall's length, a selected
  * rectangular room's inside width (along x) or length (along y), a
  * selected opening's width, height or sill height, selected stairs' width,
- * a selected item's width (cabinets), or the current level's ceiling height.
+ * a selected item's width (cabinets), a selected path's width, or the
+ * current level's ceiling height.
  */
 export type SizeField =
   | 'wallLength'
@@ -300,6 +312,8 @@ export type SizeField =
   | 'openingSill'
   | 'stairWidth'
   | 'itemWidth'
+  /** A selected path's width. */
+  | 'pathWidth'
   /** A selected tree's canopy width and height. */
   | 'canopyWidth'
   | 'canopyHeight'
@@ -319,7 +333,7 @@ const YARD_SIZE_FIELDS = {
 const isYardSizeField = (field: SizeField): field is keyof typeof YARD_SIZE_FIELDS => field in YARD_SIZE_FIELDS;
 
 const SIZE_FIELD_KIND: Record<
-  Exclude<SizeField, 'ceilingHeight' | 'stairWidth' | 'itemWidth' | keyof typeof YARD_SIZE_FIELDS>,
+  Exclude<SizeField, 'ceilingHeight' | 'stairWidth' | 'itemWidth' | 'pathWidth' | keyof typeof YARD_SIZE_FIELDS>,
   Selection['kind']
 > = {
   wallLength: 'wall',
@@ -533,6 +547,8 @@ export type Command =
   | { type: 'setSurfaceMaterial'; surfaceId: Id; material: SwatchId }
   /** Slides a surface by `by` feet. */
   | { type: 'moveSurface'; surfaceId: Id; by: Vec2 }
+  /** Sets the width of a path surface; ignored for a shape, or a width a path can't have. */
+  | { type: 'setPathWidth'; surfaceId: Id; width: number }
   /** Moves a surface under all the others. */
   | { type: 'sendSurfaceToBack'; surfaceId: Id }
   | { type: 'deleteSurface'; surfaceId: Id }
@@ -641,6 +657,10 @@ export interface Queries {
   wallToolPreview(): WallToolPreview | null;
   /** The rectangle being dragged out with the Surface tool, or null. */
   surfaceToolPreview(): SurfaceToolPreview | null;
+  /** What the Surface tool draws: a shape (or rectangle), or a path. */
+  surfaceKind(): SurfaceKind;
+  /** The width, in feet, the Surface tool gives a path it draws. */
+  pathWidth(): number;
   /**
    * Whether to draw the yard: like the ground, not while working below
    * ground level. Yard things can be seen in every mode.
@@ -762,6 +782,10 @@ export interface Editor {
   pickSwatch(swatchId: SwatchId): void;
   /** Turns "just this wall" on or off for the paint tool. */
   setJustThisWall(on: boolean): void;
+  /** Chooses whether the Surface tool draws shapes or paths. Drops a shape or path half drawn. */
+  setSurfaceKind(kind: SurfaceKind): void;
+  /** Sets the width, in feet, of the paths the Surface tool draws next. Ignored when it isn't a width a path can have. */
+  setPathWidth(feet: number): void;
   /** Chooses the brush the Terrain tool sculpts with. Not an undo step and not saved. */
   setTerrainBrush(brush: BrushKind): void;
   /** Sets the brush's width in feet, kept between the smallest and largest size. Not an undo step and not saved. */
@@ -844,6 +868,9 @@ export function createEditor(options: EditorOptions = {}): Editor {
   let drag: { from: Vec2; to: Vec2 } | null = null;
   /** The shape being clicked out corner by corner with the Surface tool. Not saved, not undoable until it is closed. */
   let shape: ShapeDraft | null = null;
+  /** What the Surface tool draws, and the width of the paths it draws. `shape` holds the corners of either kind. */
+  let surfaceKind: SurfaceKind = 'shape';
+  let pathWidth = DEFAULT_PATH_WIDTH;
   /** The surface being dragged, and how far it has been moved so far. */
   let movingSurface: SurfaceMove | null = null;
   // The Terrain tool: the brush and its width (tool state, like the picked swatch), the stroke being
@@ -993,9 +1020,11 @@ export function createEditor(options: EditorOptions = {}): Editor {
     wallToolPreview: () => (drag && activeTool === 'wall' ? wallPreview(drag.from, drag.to) : null),
     surfaceToolPreview: () => {
       if (activeTool !== 'surface') return null;
-      if (shape) return shapePreview(shape);
+      if (shape) return surfaceKind === 'path' ? pathPreview(shape, pathWidth) : shapePreview(shape);
       return drag ? surfacePreview(drag.from, drag.to) : null;
     },
+    surfaceKind: () => surfaceKind,
+    pathWidth: () => pathWidth,
     yardShown: () => query.groundShown(),
     surfaces: () => (query.yardShown() ? surfaceViews(activePlan().yard, movingSurface) : []),
     groundHeight: (point) => terrainHeight(stroke?.state.terrain ?? activePlan().yard.terrain, point),
@@ -1296,11 +1325,12 @@ export function createEditor(options: EditorOptions = {}): Editor {
 
   /** Adds the surface the shape's corners make and ends the shape. Does nothing, keeping the shape, when they enclose nothing. */
   const closeShape = () => {
-    const outline = shape && shapeOutline(shape.corners);
     const material = picked.surface;
-    if (!outline || !material) return;
+    if (!shape || !material) return;
+    const geometry = surfaceKind === 'path' ? pathGeometry(shape.corners, pathWidth) : shapeGeometry(shape.corners);
+    if (!geometry) return;
     shape = null;
-    run({ type: 'addSurface', geometry: { kind: 'shape', outline }, material });
+    run({ type: 'addSurface', geometry, material });
   };
 
   /**
@@ -1311,13 +1341,22 @@ export function createEditor(options: EditorOptions = {}): Editor {
   const surfaceEvent = (event: Exclude<ToolEvent, { type: 'click' }>) => {
     const last = shape?.corners[shape.corners.length - 1] ?? null;
     const point = outdoorPoint(event, last);
+    const path = surfaceKind === 'path';
     if (shape) {
       if (event.type === 'pointerMove') shape = { ...shape, cursor: point };
       else if (event.type === 'pointerUp') {
         const [first, ...rest] = shape.corners;
-        if (rest.length >= 2 && first && point.x === first.x && point.y === first.y) closeShape();
-        else if (point.x !== last!.x || point.y !== last!.y) shape = { corners: [...shape.corners, point], cursor: point };
+        const again = point.x === last!.x && point.y === last!.y;
+        // A path ends on its last point clicked again; a shape on its first.
+        if (path && again && rest.length >= 1) closeShape();
+        else if (!path && rest.length >= 2 && first && point.x === first.x && point.y === first.y) closeShape();
+        else if (!again) shape = { corners: [...shape.corners, point], cursor: point };
       }
+      return;
+    }
+    // A path is clicked out point by point; there is no rectangle to drag.
+    if (path) {
+      if (event.type === 'pointerUp') shape = { corners: [point], cursor: point };
       return;
     }
     switch (event.type) {
@@ -1558,6 +1597,19 @@ export function createEditor(options: EditorOptions = {}): Editor {
     notify();
   };
 
+  const typePathWidth = (text: string) => {
+    const selection = state.selection;
+    if (selection?.kind !== 'surface' || !isPath(activePlan().yard, selection.id)) return;
+    sizeEdit = { field: 'pathWidth', text, error: null };
+    preview = null;
+    const feet = parseLength(text);
+    const next = feet === null ? null : applyCommand(state, { type: 'setPathWidth', surfaceId: selection.id, width: feet }, newId);
+    if (feet === null) sizeEdit.error = NOT_A_SIZE;
+    else if (next === state && !(feet >= MIN_PATH_WIDTH && feet <= MAX_PATH_WIDTH)) sizeEdit.error = SIZE_DOES_NOT_FIT;
+    else if (next && next !== state) preview = { project: next.project, movingWalls: [] };
+    notify();
+  };
+
   /** A tree's canopy width or height, or a raised bed's width or length. */
   const typeYardItemSize = (field: keyof typeof YARD_SIZE_FIELDS, text: string) => {
     const selection = state.selection;
@@ -1578,6 +1630,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
   };
 
   const typeSize = (field: SizeField, text: string) => {
+    if (field === 'pathWidth') return typePathWidth(text);
     if (field === 'ceilingHeight') return typeCeilingHeight(text);
     if (isYardSizeField(field)) return typeYardItemSize(field, text);
     if (field === 'stairWidth') return typeStairWidth(text);
@@ -1675,6 +1728,18 @@ export function createEditor(options: EditorOptions = {}): Editor {
       if (!tool || !inMode(tool)) return;
       picked = { ...picked, [tool]: swatchId };
       switchTool(tool);
+      notify();
+    },
+    setSurfaceKind(kind) {
+      if (kind === surfaceKind) return;
+      surfaceKind = kind;
+      drag = null;
+      shape = null;
+      notify();
+    },
+    setPathWidth(feet) {
+      if (!(feet >= MIN_PATH_WIDTH && feet <= MAX_PATH_WIDTH) || feet === pathWidth) return;
+      pathWidth = feet;
       notify();
     },
     setJustThisWall(on) {
@@ -2011,7 +2076,7 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
       return withProject(editOpeningLevel(project, command.openingId, (level) => removeOpening(level, command.openingId)));
     case 'addSurface': {
       const { geometry, material } = command;
-      if (swatchSetOf(material)?.id !== 'surface' || geometry.outline.length < 3) return state;
+      if (swatchSetOf(material)?.id !== 'surface' || !validGeometry(geometry)) return state;
       const surface: Surface = { id: command.surfaceId ?? newId(), material, geometry };
       return withProject(editYard(project, (yard) => addSurface(yard, surface)));
     }
@@ -2021,6 +2086,8 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
       if (swatchSetOf(command.material)?.id !== 'surface') return state;
       return withProject(editYard(project, (yard) => setSurfaceMaterial(yard, command.surfaceId, command.material)));
     }
+    case 'setPathWidth':
+      return withProject(editYard(project, (yard) => setPathWidth(yard, command.surfaceId, command.width)));
     case 'moveSurface':
       return withProject(editYard(project, (yard) => moveSurface(yard, command.surfaceId, command.by)));
     case 'sendSurfaceToBack':
@@ -2289,6 +2356,7 @@ function selectionView(level: Level, selection: Selection, rise: number, yard: Y
       materialName: view.materialName,
       area: formatArea(view.area),
       label: view.label,
+      pathWidth: view.pathWidth === null ? null : formatLength(view.pathWidth),
     };
   }
   if (selection.kind === 'wall') {
