@@ -3,6 +3,9 @@ import type { Vec2 } from './model';
 /** Points snap to a 6" grid. */
 export const GRID_SIZE = 0.5;
 
+/** A distance along a wall or fence snapped to the grid. */
+export const snapOffset = (n: number) => Math.round(n / GRID_SIZE) * GRID_SIZE + 0;
+
 export function snapToGrid(point: Vec2): Vec2 {
   const snap = (n: number) => Math.round(n / GRID_SIZE) * GRID_SIZE + 0; // + 0 turns -0 into 0
   return { x: snap(point.x), y: snap(point.y) };
@@ -56,4 +59,9 @@ export function formatLength(feet: number): string {
 /** Formats an area in square feet, rounded to a whole number with thousands separators: `1,200 sq ft`. */
 export function formatArea(squareFeet: number): string {
   return `${Math.round(squareFeet).toLocaleString('en-US')} sq ft`;
+}
+
+/** Formats a total length in whole feet with thousands separators: `1,240 ft`. */
+export function formatTotalLength(feet: number): string {
+  return `${Math.round(feet).toLocaleString('en-US')} ft`;
 }

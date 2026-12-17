@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { catalogCategory, catalogEntry, OPENING_CATALOG } from '../core/catalog';
+import { FENCE_STYLE_IDS, FENCE_STYLES } from '../core/fences';
 import { isSinkBase } from '../core/sinks';
 import type { SelectionView, SizeField, StairsView } from '../core/editor';
 import type { StairDirection } from '../core/stairs';
@@ -10,9 +11,9 @@ import {
   type CabinetLook,
   type CabinetLookChoice,
 } from '../core/cabinetLooks';
-import { CABINET_COLORS, COUNTERTOPS } from '../core/swatches';
+import { CABINET_COLORS, COUNTERTOPS, SURFACES, swatchById } from '../core/swatches';
 import { formatLength } from '../core/units';
-import { cancelSize, shortcutBlocked, commitSize, dispatch, rotate, selectTool, typeSize, useEditorQuery } from '../store';
+import { cancelSize, pressEnter, pressEscape, shortcutBlocked, commitSize, dispatch, rotate, typeSize, useEditorQuery } from '../store';
 
 const deleteSelection = () => dispatch({ type: 'deleteSelection' });
 
@@ -41,8 +42,11 @@ export function SidePanel() {
         e.preventDefault();
         rotate(e.shiftKey ? FINE_ROTATE_STEP : ROTATE_STEP);
       } else if (e.key === 'Escape') {
-        // Puts down an item picked from the catalog without placing it.
-        selectTool('select');
+        // Drops a shape being drawn, or puts down an item picked from the catalog without placing it.
+        pressEscape();
+      } else if (e.key === 'Enter') {
+        // Closes a shape being drawn.
+        if (pressEnter()) e.preventDefault();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -104,15 +108,71 @@ export function SidePanel() {
         </>
       ) : selection.kind === 'opening' ? (
         <OpeningFields key={selection.id} opening={selection} />
+      ) : selection.kind === 'deck' ? (
+        <>
+          <h2>{selection.label}</h2>
+          <p className="side-panel-size">{selection.size}</p>
+          <SizeInput key={`${selection.rectId}-w`} field="deckWidth" label="Width" value={selection.width} />
+          <SizeInput key={`${selection.rectId}-l`} field="deckLength" label="Length" value={selection.length} />
+          <p className="side-panel-hint">Width grows the rectangle east and length grows it south. Drag a deck to slide the whole deck.</p>
+          <p className="side-panel-hint">
+            Decking: {swatchById(selection.decking)?.name ?? 'Cedar'}. Railing: {selection.railingMatchesDeck ? 'matches the deck' : swatchById(selection.railing)?.name}.
+            Pick decking under Floors in Decorate and click the deck, or its railing for the railing's own color.
+          </p>
+          {!selection.railingMatchesDeck && (
+            <button type="button" onClick={() => dispatch({ type: 'setDeckRailing', deckId: selection.id, railing: null })}>
+              Match railing to deck
+            </button>
+          )}
+          {selection.rects > 1 && (
+            <button type="button" onClick={() => dispatch({ type: 'deleteDeck', deckId: selection.id })}>
+              Delete whole deck
+            </button>
+          )}
+        </>
+      ) : selection.kind === 'deckEdge' ? (
+        <>
+          <h2>Deck edge</h2>
+          <p className="side-panel-size">{selection.length}</p>
+          {selection.againstWall ? (
+            <p className="side-panel-hint">This edge is against a house wall, so it has no railing.</p>
+          ) : (
+            <button
+              type="button"
+              onClick={() => dispatch({ type: 'setDeckEdgeRailing', deckId: selection.id, edgeId: selection.edgeId, on: !selection.railing })}
+            >
+              {selection.railing ? 'Switch railing off' : 'Switch railing on'}
+            </button>
+          )}
+        </>
+      ) : selection.kind === 'deckSteps' ? (
+        <>
+          <h2>Deck steps</h2>
+          <p className="side-panel-size">
+            {selection.steps} {selection.steps === 1 ? 'step' : 'steps'}, {selection.rise} down over {selection.run}
+          </p>
+          <SizeInput key={`${selection.id}-w`} field="deckStepsWidth" label="Width" value={selection.width} />
+          <p className="side-panel-hint">The number of steps follows the ground where they land. Drag them to slide them along the deck edge.</p>
+        </>
+      ) : selection.kind === 'surface' ? (
+        <SurfaceFields key={selection.id} surface={selection} />
+      ) : selection.kind === 'fence' ? (
+        <FenceFields key={selection.id} fence={selection} />
+      ) : selection.kind === 'fenceOpening' ? (
+        <FenceOpeningFields key={selection.id} opening={selection} />
+      ) : selection.kind === 'yardItem' ? (
+        <YardItemFields key={selection.id} item={selection} />
       ) : (
         <>
           <h2>Wall</h2>
           <SizeInput key={selection.id} field="wallLength" label="Length" value={selection.size} />
         </>
       )}
-      <button type="button" onClick={deleteSelection}>
-        Delete
-      </button>
+      {selection.kind !== 'deckEdge' && (
+        <button type="button" onClick={deleteSelection}>
+          Delete
+        </button>
+      )}
     </aside>
   );
 }
@@ -365,6 +425,133 @@ function OpeningFields({ opening }: { opening: Extract<SelectionView, { kind: 'o
         </button>
       )}
       <p className="side-panel-hint">Drag it along the wall to move it.</p>
+    </>
+  );
+}
+
+/** A yard fence: its style, height, and the length of the selected run (click another run to read it). */
+function FenceFields({ fence }: { fence: Extract<SelectionView, { kind: 'fence' }> }) {
+  return (
+    <>
+      <h2>{fence.styleName}</h2>
+      <p className="side-panel-size">
+        {fence.length} {fence.closed ? 'around' : 'long'}
+      </p>
+      <div className="side-panel-row">
+        {FENCE_STYLE_IDS.map((style) => (
+          <button
+            key={style}
+            type="button"
+            aria-pressed={fence.style === style}
+            className={fence.style === style ? 'active' : ''}
+            onClick={() => dispatch({ type: 'setFenceStyle', fenceId: fence.id, style })}
+          >
+            {FENCE_STYLES[style].name}
+          </button>
+        ))}
+      </div>
+      <SizeInput key={`${fence.id}-h`} field="fenceHeight" label="Height" value={fence.height} />
+      <SizeInput
+        key={`${fence.id}-${fence.segment.index}`}
+        field="fenceLength"
+        label={`Run ${fence.segment.index + 1} of ${fence.segment.count}`}
+        value={fence.segment.length}
+      />
+      <p className="side-panel-hint">Click a post or a run to pick it. Drag a post to move that point.</p>
+    </>
+  );
+}
+
+/** A gate or gap: its width to type, and where it sits. */
+function FenceOpeningFields({ opening }: { opening: Extract<SelectionView, { kind: 'fenceOpening' }> }) {
+  return (
+    <>
+      <h2>{opening.name}</h2>
+      <SizeInput key={`${opening.id}-w`} field="fenceOpeningWidth" label="Width" value={opening.width} />
+      <p className="side-panel-hint">Drag it along the fence to move it.</p>
+    </>
+  );
+}
+
+/** A tree's canopy width and height, or a raised bed's width and length, to type; and turning it. */
+function YardItemFields({ item }: { item: Extract<SelectionView, { kind: 'yardItem' }> }) {
+  return (
+    <>
+      <h2>{item.name}</h2>
+      <p className="side-panel-size">{item.size}</p>
+      {item.shape === 'tree' ? (
+        <>
+          <SizeInput key={`${item.id}-w`} field="canopyWidth" label="Canopy width" value={item.width} />
+          <SizeInput key={`${item.id}-h`} field="canopyHeight" label="Height" value={item.height} />
+        </>
+      ) : (
+        <>
+          <SizeInput key={`${item.id}-w`} field="bedWidth" label="Width" value={item.width} />
+          <SizeInput key={`${item.id}-l`} field="bedLength" label="Length" value={item.length ?? ''} />
+        </>
+      )}
+      <div className="side-panel-row">
+        <button type="button" title="Rotate (R)" onClick={() => rotate(ROTATE_STEP)}>
+          Rotate 90°
+        </button>
+        <button type="button" title="Rotate 45° (Shift+R)" onClick={() => rotate(FINE_ROTATE_STEP)}>
+          45°
+        </button>
+      </div>
+      <p className="side-panel-hint">Drag it to move it.</p>
+    </>
+  );
+}
+
+/** A yard surface: its optional name, material, area, and where it lies in the stack. */
+function SurfaceFields({ surface }: { surface: Extract<SelectionView, { kind: 'surface' }> }) {
+  const [draft, setDraft] = useState(surface.name);
+  useEffect(() => setDraft(surface.name), [surface.name]);
+  const save = () => {
+    if (draft.trim() !== surface.name) dispatch({ type: 'renameSurface', surfaceId: surface.id, name: draft });
+  };
+  return (
+    <>
+      <h2>{surface.materialName}</h2>
+      <input
+        className="side-panel-name"
+        aria-label="Surface name"
+        placeholder="Name (optional)"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+          if (e.key === 'Escape') {
+            setDraft(surface.name);
+            requestAnimationFrame(() => (e.target as HTMLInputElement).blur());
+          }
+        }}
+      />
+      <p className="side-panel-size">{surface.area}</p>
+      {surface.pathWidth !== null && <SizeInput key={`${surface.id}-width`} field="pathWidth" label="Width" value={surface.pathWidth} />}
+      <section className="side-panel-swatches" aria-label="Material">
+        <span>Material</span>
+        <div className="side-panel-swatch-grid">
+          {SURFACES.groups.flatMap((g) => g.swatches).map((swatch) => (
+            <button
+              key={swatch.id}
+              type="button"
+              className={`swatch${surface.material === swatch.id ? ' active' : ''}`}
+              aria-pressed={surface.material === swatch.id}
+              title={swatch.name}
+              onClick={() => dispatch({ type: 'setSurfaceMaterial', surfaceId: surface.id, material: swatch.id })}
+            >
+              <span className="swatch-chip" style={{ backgroundColor: swatch.color }} />
+              <span className="swatch-name">{swatch.name}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+      <button type="button" onClick={() => dispatch({ type: 'sendSurfaceToBack', surfaceId: surface.id })}>
+        Send to back
+      </button>
+      <p className="side-panel-hint">Drag it to move it. {surface.pathWidth !== null ? 'Corners round off by themselves. ' : ''}The newest surface shows on top where they overlap.</p>
     </>
   );
 }

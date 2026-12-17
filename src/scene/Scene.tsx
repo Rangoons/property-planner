@@ -3,11 +3,12 @@ import { Canvas } from '@react-three/fiber';
 import { NeutralToneMapping, PCFShadowMap, SRGBColorSpace } from 'three';
 import { CameraRig } from './CameraRig';
 import { Ground } from './Ground';
+import { Yard } from './Yard';
 import { ItemPreview } from './Items';
 import { Levels, OnCurrentLevel } from './Levels';
 import { Lighting } from './Lighting';
 import { OpeningPreview } from './Openings';
-import { GroundInput, RoomToolPreview, WallToolPreview } from './RoomTool';
+import { DeckToolPreview, GroundInput, RoomToolPreview, WallToolPreview } from './RoomTool';
 
 // One scene unit is one foot, matching the editor core.
 export function Scene() {
@@ -37,14 +38,18 @@ export function Scene() {
           fadeStrength={1.5}
         />
       </OnCurrentLevel>
+      <Yard />
+      <ItemPreview yard />
       <Levels />
       <OnCurrentLevel>
         <ItemPreview />
         <OpeningPreview />
         <RoomToolPreview />
         <WallToolPreview />
+        <DeckToolPreview />
         <GroundInput />
       </OnCurrentLevel>
+      <GroundInput yard />
       <CameraRig />
     </Canvas>
   );

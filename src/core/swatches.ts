@@ -359,7 +359,80 @@ export const BACKSPLASHES: SwatchSet = {
   ],
 };
 
-export const SWATCH_SETS: readonly SwatchSet[] = [PAINT, FLOORS, SIDING, COUNTERTOPS, CABINET_COLORS, BACKSPLASHES];
+const surface = (slug: string, name: string, color: string, roughness: number): Swatch => ({
+  id: `surface.${slug}`,
+  name,
+  color,
+  roughness,
+});
+
+/** Yard surface materials. Plain colors for now; textures can be added to the swatches later. */
+export const SURFACES: SwatchSet = {
+  id: 'surface',
+  name: 'Surfaces',
+  groups: [
+    {
+      name: 'Drives and paths',
+      swatches: [
+        surface('gravel', 'Gravel', '#a39d92', 0.95),
+        surface('crushed-stone', 'Crushed stone', '#8b8f91', 0.95),
+        surface('asphalt', 'Asphalt', '#45474a', 0.9),
+        surface('concrete', 'Concrete', '#b9b8b2', 0.85),
+      ],
+    },
+    {
+      name: 'Patios',
+      swatches: [
+        surface('pavers', 'Pavers', '#b0735a', 0.85),
+        surface('flagstone', 'Flagstone', '#8d8478', 0.9),
+      ],
+    },
+    {
+      name: 'Planting',
+      swatches: [
+        surface('mulch', 'Mulch', '#5b3d2a', 1),
+        surface('garden-soil', 'Garden soil', '#4a3524', 1),
+        surface('lawn', 'Lawn', '#5f8f3e', 1),
+        surface('wildflower-meadow', 'Wildflower meadow', '#8aa04a', 1),
+      ],
+    },
+  ],
+};
+
+const decking = (slug: string, name: string, color: string, roughness: number): Swatch => ({
+  id: `decking.${slug}`,
+  name,
+  color,
+  roughness,
+});
+
+/**
+ * Decking (ADR-0001): offered under Floors in Decorate, but only for decks.
+ * Floor swatches don't apply to decks and decking doesn't apply to rooms. A
+ * deck's railing takes the same swatches. Plain colors for now.
+ */
+export const DECKING: SwatchSet = {
+  id: 'decking',
+  name: 'Decking',
+  groups: [
+    {
+      name: 'Wood',
+      swatches: [decking('cedar', 'Cedar', '#a8794f', 0.9), decking('pressure-treated', 'Pressure-treated', '#9c9467', 0.9)],
+    },
+    {
+      name: 'Composite',
+      swatches: [decking('gray-composite', 'Gray composite', '#8a8987', 0.8), decking('brown-composite', 'Brown composite', '#6a4c39', 0.8)],
+    },
+  ],
+};
+
+export const SWATCH_SETS: readonly SwatchSet[] = [PAINT, FLOORS, SIDING, COUNTERTOPS, CABINET_COLORS, BACKSPLASHES, SURFACES, DECKING];
+
+/** Decks that were never given decking show this: cedar. */
+export const DEFAULT_DECKING: SwatchId = 'decking.cedar';
+
+/** The material the Surface tool starts out with. */
+export const DEFAULT_SURFACE: SwatchId = 'surface.gravel';
 
 /** Backsplash on a wall face that was never given one: white subway tile. */
 export const DEFAULT_BACKSPLASH: SwatchId = 'backsplash.subway-white';
@@ -378,6 +451,9 @@ const byId = new Map(SWATCH_SETS.flatMap((set) => set.groups.flatMap((g) => g.sw
 export function swatchById(id: SwatchId): Swatch | undefined {
   return byId.get(id)?.swatch;
 }
+
+/** The name to show for a swatch, or the id itself when there is no such swatch. */
+export const swatchName = (id: SwatchId): string => swatchById(id)?.name ?? id;
 
 /** The set a swatch belongs to, or undefined for an unknown id. */
 export function swatchSetOf(id: SwatchId): SwatchSet | undefined {

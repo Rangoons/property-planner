@@ -3,6 +3,7 @@
 // it was written with; loading one runs the migrations from that version up
 // to the current one, in order.
 import { SCHEMA_VERSION, type Project } from './model';
+import { flatTerrain } from './terrain';
 
 /** Project data as stored, before it is known to fit the current schema. */
 export type StoredProject = Record<string, unknown>;
@@ -24,7 +25,44 @@ export interface Migrations {
 /** The app's migrations. Add one here, and bump SCHEMA_VERSION, whenever the model changes shape. */
 export const MIGRATIONS: Migrations = {
   currentVersion: SCHEMA_VERSION,
-  steps: {},
+  steps: {
+    // Version 2 added the yard, which belongs to the plan: every plan gets an empty one.
+    1: (project) => ({
+      ...project,
+      plans: Array.isArray(project.plans) ? project.plans.map((plan) => ({ ...plan, yard: { surfaces: [] } })) : project.plans,
+    }),
+    // Version 3 gave the yard items (trees and raised beds): every yard starts with none.
+    2: (project) => ({
+      ...project,
+      plans: Array.isArray(project.plans)
+        ? project.plans.map((plan) => ({ ...plan, yard: isRecord(plan.yard) ? { ...plan.yard, items: [] } : plan.yard }))
+        : project.plans,
+    }),
+    // Version 4 gave the yard its terrain: every yard starts flat.
+    3: (project) => ({
+      ...project,
+      plans: Array.isArray(project.plans)
+        ? project.plans.map((plan) => ({ ...plan, yard: isRecord(plan.yard) ? { ...plan.yard, terrain: flatTerrain() } : plan.yard }))
+        : project.plans,
+    }),
+    // Version 5 gave the yard its fences: every yard starts with none.
+    4: (project) => ({
+      ...project,
+      plans: Array.isArray(project.plans)
+        ? project.plans.map((plan) => (isRecord(plan.yard) && !Array.isArray(plan.yard.fences) ? { ...plan, yard: { ...plan.yard, fences: [] } } : plan))
+        : project.plans,
+    }),
+    // Version 6 gave every level its decks: they start with none.
+    5: (project) => ({
+      ...project,
+      plans: Array.isArray(project.plans)
+        ? project.plans.map((plan) => ({
+            ...plan,
+            levels: Array.isArray(plan.levels) ? plan.levels.map((level: unknown) => (isRecord(level) ? { ...level, decks: [] } : level)) : plan.levels,
+          }))
+        : project.plans,
+    }),
+  },
 };
 
 /** A project that can't be opened, with a message for the user. */
@@ -81,7 +119,7 @@ type Plan = { id: string; levels: { id: string }[]; groundLevelId: string };
 
 function isPlan(plan: unknown): boolean {
   if (!isRecord(plan) || !isId(plan.id) || typeof plan.name !== 'string' || !isId(plan.groundLevelId)) return false;
-  if (!isArrayOf(plan.levels, isLevel)) return false;
+  if (!isArrayOf(plan.levels, isLevel) || !isYard(plan.yard)) return false;
   return (plan.levels as { id: string }[]).some((level) => level.id === plan.groundLevelId);
 }
 
@@ -96,5 +134,44 @@ function isLevel(level: unknown): boolean {
     isNumber(w.thickness) && isRecord(w.left) && isRecord(w.right);
   if (!isArrayOf(level.walls, isWall)) return false;
   const isRoom = (r: unknown) => isRecord(r) && isId(r.id) && typeof r.name === 'string' && isArrayOf(r.wallIds, isId);
-  return isArrayOf(level.rooms, isRoom) && Array.isArray(level.openings) && Array.isArray(level.items);
+  const isDeck = (d: unknown) =>
+    isRecord(d) &&
+    isId(d.id) &&
+    isArrayOf(d.rects, (r) => isRecord(r) && isId(r.id) && isNumber(r.x0) && isNumber(r.y0) && isNumber(r.x1) && isNumber(r.y1) && r.x0 < r.x1 && r.y0 < r.y1) &&
+    (d.rects as unknown[]).length > 0 &&
+    (d.decking === undefined || typeof d.decking === 'string') &&
+    (d.railing === undefined || typeof d.railing === 'string') &&
+    (d.railingOff === undefined || isArrayOf(d.railingOff, (e) => typeof e === 'string')) &&
+    (d.steps === undefined || isArrayOf(d.steps, (t) => isRecord(t) && isId(t.id) && isVec2(t.at) && isNumber(t.width) && t.width > 0));
+  return isArrayOf(level.rooms, isRoom) && Array.isArray(level.openings) && Array.isArray(level.items) && isArrayOf(level.decks, isDeck);
+}
+
+function isYard(yard: unknown): boolean {
+  if (!isRecord(yard)) return false;
+  const isSurface = (s: unknown) => {
+    if (!isRecord(s) || !isId(s.id) || typeof s.material !== 'string') return false;
+    if (s.name !== undefined && typeof s.name !== 'string') return false;
+    const geometry = s.geometry;
+    if (!isRecord(geometry)) return false;
+    if (geometry.kind === 'path') {
+      return isArrayOf(geometry.centerline, isVec2) && (geometry.centerline as unknown[]).length >= 2 && isNumber(geometry.width) && geometry.width > 0;
+    }
+    return geometry.kind === 'shape' && isArrayOf(geometry.outline, isVec2) && (geometry.outline as unknown[]).length >= 3;
+  };
+  const isFence = (f: unknown) =>
+    isRecord(f) && isId(f.id) && (f.style === 'board' || f.style === 'stone') && isNumber(f.height) && typeof f.closed === 'boolean' &&
+    isArrayOf(f.points, isVec2) && (f.points as unknown[]).length >= (f.closed ? 3 : 2) &&
+    (f.openings === undefined || isArrayOf(f.openings, isFenceOpening));
+  const isFenceOpening = (o: unknown) =>
+    isRecord(o) && isId(o.id) && (o.style === 'gate.single' || o.style === 'gate.double' || o.style === 'gap.stone') &&
+    isNumber(o.offset) && isNumber(o.width) && o.width > 0;
+  const isItem = (i: unknown) =>
+    isRecord(i) && isId(i.id) && isId(i.catalogId) && isVec2(i.position) && isNumber(i.rotationDeg) && isRecord(i.options);
+  const isTerrain = (t: unknown) =>
+    isRecord(t) &&
+    isNumber(t.cellSize) &&
+    t.cellSize > 0 &&
+    isRecord(t.heights) &&
+    Object.entries(t.heights).every(([key, height]) => /^-?\d+,-?\d+$/.test(key) && isNumber(height));
+  return isArrayOf(yard.surfaces, isSurface) && isArrayOf(yard.fences, isFence) && isArrayOf(yard.items, isItem) && isTerrain(yard.terrain);
 }

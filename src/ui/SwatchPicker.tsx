@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import type { Swatch, SwatchSet } from '../core/swatches';
+import { swatchSetOf, type Swatch, type SwatchSet } from '../core/swatches';
 import { textureUrl } from '../scene/swatchTextures';
 import { pickSwatch, setJustThisWall, useEditorQuery } from '../store';
 
@@ -15,11 +15,14 @@ function chipStyle(swatch: Swatch): CSSProperties {
 }
 
 /** A grid of named swatches, grouped, with no color wheel (SPEC.md §4.5). */
-export function SwatchPicker({ set }: { set: SwatchSet }) {
-  const tool = useEditorQuery((q) => q.activeTool());
+export function SwatchPicker({ set, also }: { set: SwatchSet; also?: SwatchSet }) {
   const picked = useEditorQuery((q) => q.pickedSwatch());
   const justThisWall = useEditorQuery((q) => q.justThisWall());
-  const active = tool === set.id ? picked : null;
+  // Decking is picked under Floors, so the tool and the set can differ.
+  const pickedSet = picked ? swatchSetOf(picked) : null;
+  const active = pickedSet && (pickedSet === set || pickedSet === also) ? picked : null;
+  // A second set, such as decking under Floors, follows the first with its groups named for it.
+  const groups = [...set.groups, ...(also ? also.groups.map((g) => ({ ...g, name: `${also.name} (decks only): ${g.name}` })) : [])];
 
   return (
     <div className="swatch-picker">
@@ -29,7 +32,7 @@ export function SwatchPicker({ set }: { set: SwatchSet }) {
           Just this wall
         </label>
       )}
-      {set.groups.map((group) => (
+      {groups.map((group) => (
         <section key={group.name} className="swatch-group" aria-label={group.name}>
           <h3>{group.name}</h3>
           <div className="swatch-grid">

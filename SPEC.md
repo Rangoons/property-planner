@@ -36,7 +36,7 @@ It is a vision board as much as a floor plan. Picking cabinet colors, countertop
 ### Later (planned for in the design, not built yet)
 - Roofs and the attic. The data model reserves a place for roof settings.
 - Hillside terrain, so the basement's outside door shows
-- Outdoor projects: fences with measured lengths, a garage, outbuildings, gardens, paths and trees
+- Outdoor projects: fences with measured lengths, a garage, outbuildings, gardens, paths and trees. These are being built as the yard and decks (spec #24, ADR-0001): a third **Yard** tab, surfaces, fences, items, terrain and decks.
 - Typing an address to load satellite imagery
 - Inspiration photos pinned to rooms, cost estimates, and a first-person walk-through
 - More than one project, and syncing between computers
@@ -51,7 +51,7 @@ It is a vision board as much as a floor plan. Picking cabinet colors, countertop
 ### 4.1 Screen layout
 
 - **Top bar:** plan switcher, level switcher (up and down arrows with the level's name), undo and redo, and a menu with export, import, property setup and settings.
-- **Bottom panel:** two mode tabs, **Build** and **Decorate**, and the catalog for the current mode. The catalog shows large thumbnails with labels, grouped by category.
+- **Bottom panel:** three mode tabs, **Build**, **Decorate** and **Yard** (see the yard spec, #24), and the catalog for the current mode. The catalog shows large thumbnails with labels, grouped by category.
 - **Side panel:** appears when something is selected. It shows the item's name, size and options (colors and styles), and a delete button.
 - **View buttons, always on screen:** rotate left and right, zoom in and out, top view, and wall mode (up, cutaway or down). Every camera action has a button, so nobody has to discover gestures.
 - Labels use plain words like "Room" and "Paint", not "polygon" or "material".
