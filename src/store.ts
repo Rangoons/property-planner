@@ -26,9 +26,6 @@ let storage: ProjectStorage<Blob> = createIndexedDbStorage();
 
 const useEditorStore = create<{ version: number }>(() => ({ version: 0 }));
 
-// Images uploaded this session that the project may no longer use.
-const uploadedImageIds = new Set<Id>();
-
 /**
  * Restores the saved project, or starts a new one on first run, and saves
  * every change from then on. Call once, before rendering.
@@ -47,16 +44,6 @@ export async function startEditor(): Promise<void> {
 
   editor.subscribe(() => useEditorStore.setState((s) => ({ version: s.version + 1 })));
 
-  editor.subscribe(() => {
-    if (editor.query.setup()) return;
-    const keep = editor.query.project().site.imageId;
-    for (const id of uploadedImageIds) {
-      if (id === keep) continue;
-      uploadedImageIds.delete(id);
-      void storage.delete(id);
-    }
-  });
-
   // Save a pending change before the page goes away.
   const autosave = startAutosave(editor, storage, {
     timer: {
@@ -72,9 +59,12 @@ export async function startEditor(): Promise<void> {
   });
 }
 
-/** Puts an uploaded image in storage and returns once it is saved. */
+/**
+ * Puts an uploaded image in storage and returns once it is saved. Images the
+ * project no longer uses are not deleted during the session, because undo and
+ * redo can bring them back; openEditor clears them out at the next launch.
+ */
 export async function storeImage(id: Id, image: Blob): Promise<void> {
-  uploadedImageIds.add(id);
   await storage.put(id, image);
 }
 
@@ -238,7 +228,6 @@ export async function readImportFile(file: File): Promise<ProjectFile<Blob>> {
 
 /** Replaces the current project with one read from a file. */
 export async function importProject(file: ProjectFile<Blob>): Promise<void> {
-  uploadedImageIds.clear();
   await importProjectFile(editor, storage, file);
 }
 
