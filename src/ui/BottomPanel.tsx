@@ -1,12 +1,13 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { catalogCategory, catalogEntry, openingCatalog, type CatalogCategory, type OpeningEntry } from '../core/catalog';
 import { BRUSH_KINDS, BRUSH_NAMES, MAX_BRUSH_SIZE, MIN_BRUSH_SIZE, MODES, STAIRS_NEED_LEVEL_ABOVE, type Mode, type ToolName } from '../core/editor';
-import { FENCE_STYLE_IDS, FENCE_STYLES } from '../core/fences';
+import { FENCE_OPENING_CATALOG, FENCE_STYLE_IDS, FENCE_STYLES } from '../core/fences';
 import { STAIRS_ID } from '../core/stairs';
 import { MAX_PATH_WIDTH, MIN_PATH_WIDTH } from '../core/yard';
 import { BACKSPLASHES, FLOORS, PAINT, SIDING, SURFACES, type SwatchSet } from '../core/swatches';
 import { formatLength, parseLength } from '../core/units';
 import { pickFenceStyle, pickItem, selectTool, setBrushSize, setMode, setPathWidth, setSurfaceKind, setTerrainBrush, useEditorQuery } from '../store';
+import { FenceOpeningThumbnail } from './FenceOpeningThumbnail';
 import { ItemThumbnail } from './ItemThumbnail';
 import { OpeningThumbnail } from './OpeningThumbnail';
 import { SwatchPicker } from './SwatchPicker';
@@ -149,7 +150,7 @@ export function BottomPanel() {
   const mode = useEditorQuery((q) => q.mode());
   const activeTool = useEditorQuery((q) => q.activeTool());
   const pickedFenceStyle = useEditorQuery((q) => q.pickedFenceStyle());
-  const placing = useEditorQuery((q) => q.itemPreview()?.catalogId ?? q.pickedOpening());
+  const placing = useEditorQuery((q) => q.itemPreview()?.catalogId ?? q.pickedOpening() ?? q.pickedFenceOpening());
   const canPlaceStairs = useEditorQuery((q) => q.canPlaceStairs());
   // Shown after pressing Stairs on a level with nothing above it.
   const [stairsHelp, setStairsHelp] = useState(false);
@@ -264,6 +265,23 @@ export function BottomPanel() {
                 </button>
               );
             })}
+            {FENCE_OPENING_CATALOG.map((entry) => (
+              <button
+                key={entry.id}
+                type="button"
+                className={`catalog-item${placing === entry.id ? ' active' : ''}`}
+                aria-pressed={placing === entry.id}
+                title={`Drag ${entry.kind === 'gap' ? 'a gap' : `a ${entry.name.toLowerCase()}`} onto a ${entry.fence === 'board' ? 'board fence' : 'stone wall'}`}
+                onPointerDown={(e) => {
+                  if (e.button !== 0) return;
+                  e.preventDefault();
+                  pickItem(entry.id);
+                }}
+              >
+                <FenceOpeningThumbnail entry={entry} />
+                <span>{entry.name}</span>
+              </button>
+            ))}
             {YARD_TOOLS.map(({ tool, label, hint, icon }) => (
               <button
                 key={tool}

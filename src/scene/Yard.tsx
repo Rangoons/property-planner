@@ -5,13 +5,13 @@ import { BufferGeometry, DoubleSide, Float32BufferAttribute, Plane, Vector3 } fr
 import { inExtentFrame, type BrushKind, type TerrainExtent } from '../core/terrain';
 import type { Queries, TerrainMesh } from '../core/editor';
 import type { DrapedMesh } from '../core/draping';
-import type { FenceView, RailPoint } from '../core/fences';
+import type { FenceOpeningView, FenceView, RailPoint } from '../core/fences';
 import type { SurfaceToolPreview as SurfaceToolPreviewData, SurfaceView } from '../core/yard';
 import { swatchById } from '../core/swatches';
 import { toolEvent, useEditorQuery } from '../store';
 import { useSatelliteTexture } from './Ground';
 import type { Vec2 } from '../core/model';
-import { fromScene, toScene } from './coords';
+import { fromScene, sceneYaw, toScene } from './coords';
 import { ItemModel } from './Items';
 import { pickOnClick } from './picking';
 
@@ -59,6 +59,7 @@ export function Yard() {
       <YardItems />
       <SurfaceToolPreview />
       <Fences />
+      <FenceOpeningPreview />
       <FenceToolPreview />
       <BrushCursor />
     </group>
@@ -210,7 +211,7 @@ function Fences() {
   const fences = useEditorQuery((q) => q.fences());
   const selected = useEditorQuery((q) => {
     const selection = q.selection();
-    return selection?.kind === 'fence' ? selection : null;
+    return selection?.kind === 'fence' || selection?.kind === 'fenceOpening' ? selection : null;
   });
   const selecting = useEditorQuery((q) => q.mode() === 'yard' && q.activeTool() === 'select');
   return (
@@ -219,7 +220,8 @@ function Fences() {
         <FenceMesh
           key={fence.fenceId}
           fence={fence}
-          selectedSegment={selected?.id === fence.fenceId ? selected.segment.index : null}
+          selectedSegment={selected?.kind === 'fence' && selected.id === fence.fenceId ? selected.segment.index : null}
+          selectedOpening={selected?.kind === 'fenceOpening' ? selected.id : null}
           selecting={selecting}
         />
       ))}
@@ -227,27 +229,46 @@ function Fences() {
   );
 }
 
-function FenceMesh({ fence, selectedSegment, selecting }: { fence: FenceView; selectedSegment: number | null; selecting: boolean }) {
+function FenceMesh({
+  fence,
+  selectedSegment,
+  selectedOpening,
+  selecting,
+}: {
+  fence: FenceView;
+  selectedSegment: number | null;
+  selectedOpening: string | null;
+  selecting: boolean;
+}) {
   const look = FENCE_LOOK[fence.style];
   const selectedLook = (on: boolean) => ({ emissive: on ? SELECTED_TINT : '#000000', emissiveIntensity: on ? 0.4 : 0 });
+  // The panel or wall stops at each gate and gap, so it is laid on the ground in the runs between them.
   const bands = useMemo(
-    () => fence.segments.map((segment) => railGeometry(segment.rail, segment.from, segment.to, look.thickness, look.lift, look.trim)),
+    () =>
+      fence.segments.map((segment) =>
+        segment.runs.map((run) => railGeometry(run.rail, run.from, run.to, look.thickness, look.lift, look.trim)),
+      ),
     [fence, look],
   );
   // Where each post stands, matched to the fence point it is on (if any) so it can be grabbed.
   const pointIndex = (post: { x: number; y: number }) => fence.points.findIndex((p) => p.x === post.x && p.y === post.y);
   return (
     <group>
-      {fence.segments.map((segment, i) => (
-        <mesh
-          key={segment.index}
-          geometry={bands[i]}
-          castShadow
-          receiveShadow
-          onClick={selecting ? pickOnClick(() => ({ kind: 'fence', fenceId: fence.fenceId, segment: segment.index })) : undefined}
-        >
-          <meshStandardMaterial color={look.body} roughness={fence.style === 'stone' ? 1 : 0.8} side={DoubleSide} {...selectedLook(selectedSegment === segment.index)} />
-        </mesh>
+      {fence.segments.flatMap((segment, i) =>
+        segment.runs.map((_, j) => (
+          <mesh
+            key={`${segment.index}-${j}`}
+            geometry={bands[i]![j]}
+            castShadow
+            receiveShadow
+            onClick={selecting ? pickOnClick(() => ({ kind: 'fence', fenceId: fence.fenceId, segment: segment.index })) : undefined}
+          >
+            <meshStandardMaterial color={look.body} roughness={fence.style === 'stone' ? 1 : 0.8} side={DoubleSide} {...selectedLook(selectedSegment === segment.index)} />
+          </mesh>
+        )),
+      )}
+      {fence.openings.map((opening) => (
+        <FenceOpeningMesh key={opening.openingId} opening={opening} selected={selectedOpening === opening.openingId} selecting={selecting} />
       ))}
       {fence.standingPosts.map((post, i) => {
         const index = pointIndex(post.at);
@@ -267,6 +288,86 @@ function FenceMesh({ fence, selectedSegment, selecting }: { fence: FenceView; se
       })}
     </group>
   );
+}
+
+const GATE_LEAF = '#d9c3a0';
+const GAP_GROUND = '#b9b09c';
+const GATE_GHOST = '#3d8bfd';
+
+/** The rail's height above the ground at `distance` along the segment, between its samples. */
+function groundAt(rail: RailPoint[], distance: number): number {
+  for (let i = 0; i + 1 < rail.length; i++) {
+    const a = rail[i]!;
+    const b = rail[i + 1]!;
+    if (distance <= b.distance + 1e-9) return a.base + ((b.base - a.base) * (distance - a.distance)) / Math.max(1e-9, b.distance - a.distance);
+  }
+  return rail[rail.length - 1]?.base ?? 0;
+}
+
+/**
+ * A gate: a band hung between the posts at the opening's edges, laid on the
+ * ground like the fence beside it, with a bar down the middle of a double
+ * gate. A gap has nothing in it, so a strip of trodden ground marks it, which
+ * is also what is clicked to select it.
+ */
+function FenceOpeningMesh({
+  opening,
+  selected,
+  selecting,
+  ghost = false,
+}: {
+  opening: FenceOpeningView;
+  selected: boolean;
+  selecting: boolean;
+  ghost?: boolean;
+}) {
+  const gate = opening.kind === 'gate';
+  const geometry = useMemo(() => {
+    const [from, to] = opening.edges;
+    return gate
+      ? railGeometry(opening.rail, from, to, 0.12, FENCE_LOOK.board.lift, FENCE_LOOK.board.trim)
+      : railGeometry(opening.rail, from, to, 1.2, -0.05, opening.height - 0.05);
+  }, [opening, gate]);
+  const color = ghost ? GATE_GHOST : gate ? GATE_LEAF : GAP_GROUND;
+  const emphasis = { emissive: selected ? SELECTED_TINT : '#000000', emissiveIntensity: selected ? 0.4 : 0 };
+  const handlers =
+    selecting && !ghost
+      ? {
+          onPointerDown: grabOpening(opening.fenceId, opening.openingId),
+          onClick: pickOnClick(() => ({ kind: 'fenceOpening', fenceId: opening.fenceId, openingId: opening.openingId })),
+        }
+      : {};
+  const half = opening.rail[0] ? opening.rail[0].distance + opening.width / 2 : 0;
+  const base = groundAt(opening.rail, half);
+  return (
+    <group>
+      <mesh geometry={geometry} castShadow receiveShadow {...handlers}>
+        <meshStandardMaterial color={color} roughness={0.9} side={DoubleSide} transparent={ghost} opacity={ghost ? 0.55 : 1} {...emphasis} />
+      </mesh>
+      {gate && opening.double && (
+        <mesh position={toScene(opening.center, base + (opening.height - 0.25) / 2 + 0.1)} rotation={[0, sceneYaw(opening.angle), 0]} {...handlers}>
+          <boxGeometry args={[0.08, opening.height - 0.25, 0.16]} />
+          <meshStandardMaterial color={ghost ? GATE_GHOST : '#7d5c3b'} roughness={0.9} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+/** Where the gate or gap being carried from the Yard tab would land on a fence. */
+function FenceOpeningPreview() {
+  const preview = useEditorQuery((q) => q.fenceOpeningPreview());
+  if (!preview) return null;
+  return <FenceOpeningMesh opening={preview} selected={false} selecting={false} ghost />;
+}
+
+/** Starts dragging a gate or gap with a plain left press on it; other presses are left to the camera. */
+function grabOpening(fenceId: string, openingId: string) {
+  return (e: ThreeEvent<PointerEvent>) => {
+    if (e.button !== 0 || e.altKey || e.shiftKey || e.metaKey || e.ctrlKey) return;
+    e.stopPropagation();
+    toolEvent({ type: 'pointerDown', point: fromScene(e.point), target: { kind: 'fenceOpening', fenceId, openingId } });
+  };
 }
 
 /** Starts dragging a fence point with a plain left press on its post; other presses are left to the camera. */

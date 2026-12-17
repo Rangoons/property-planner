@@ -125,6 +125,8 @@ export function SidePanel() {
         <SurfaceFields key={selection.id} surface={selection} />
       ) : selection.kind === 'fence' ? (
         <FenceFields key={selection.id} fence={selection} />
+      ) : selection.kind === 'fenceOpening' ? (
+        <FenceOpeningFields key={selection.id} opening={selection} />
       ) : selection.kind === 'yardItem' ? (
         <YardItemFields key={selection.id} item={selection} />
       ) : (
@@ -421,6 +423,17 @@ function FenceFields({ fence }: { fence: Extract<SelectionView, { kind: 'fence' 
         value={fence.segment.length}
       />
       <p className="side-panel-hint">Click a post or a run to pick it. Drag a post to move that point.</p>
+    </>
+  );
+}
+
+/** A gate or gap: its width to type, and where it sits. */
+function FenceOpeningFields({ opening }: { opening: Extract<SelectionView, { kind: 'fenceOpening' }> }) {
+  return (
+    <>
+      <h2>{opening.name}</h2>
+      <SizeInput key={`${opening.id}-w`} field="fenceOpeningWidth" label="Width" value={opening.width} />
+      <p className="side-panel-hint">Drag it along the fence to move it.</p>
     </>
   );
 }

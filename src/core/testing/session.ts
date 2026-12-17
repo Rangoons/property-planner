@@ -210,6 +210,21 @@ export function dragFencePoint(fenceId: string, index: number, from: Vec2, to: V
   ];
 }
 
+/** In the Yard tab, clicking a gate or gap in a fence with the Select tool. */
+export function selectFenceOpening(fenceId: string, openingId: string): SessionStep[] {
+  return [{ mode: 'yard' }, click({ kind: 'fenceOpening', fenceId, openingId })];
+}
+
+/** In the Yard tab, grabbing a gate or gap with the Select tool at `from` and dropping it with the pointer at `to`. */
+export function dragFenceOpening(fenceId: string, openingId: string, from: Vec2, to: Vec2): SessionStep[] {
+  return [
+    { mode: 'yard' },
+    { tool: { type: 'pointerDown', point: from, target: { kind: 'fenceOpening', fenceId, openingId } } },
+    { tool: { type: 'pointerMove', point: to } },
+    { tool: { type: 'pointerUp', point: to } },
+  ];
+}
+
 /**
  * Opening the Yard tab, choosing the Surface tool's path option and a width
  * and material if given (else keeping those already chosen), and clicking out

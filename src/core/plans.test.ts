@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Queries } from './editor';
-import { drawFence, drawRoom, drawShape, drawSurface, playSession, type SessionStep } from './testing/session';
+import { drawFence, drawRoom, drawShape, drawSurface, placeItem, playSession, type SessionStep } from './testing/session';
 
 const p = (x: number, y: number) => ({ x, y });
 const today = () => playSession([]).activePlan().id;
@@ -287,6 +287,22 @@ describe('the area summary for the yard', () => {
     const query = playSession([...pasture]);
 
     expect(yardLines(query)).toEqual([['Board fence', '300 ft', null]]);
+  });
+
+  it('counts a fence’s length less its gates and gaps', () => {
+    const query = playSession([
+      ...pasture,
+      ...placeItem('gate.double', p(50, 0)),
+      ...placeItem('gate.single', p(100, 25)),
+      ...drawFence([p(0, 80), p(25, 80)], { style: 'stone' }),
+      ...placeItem('gap.stone', p(12, 80)),
+    ]);
+
+    // 300 ft less a 6 ft and a 3 ft gate; 25 ft less a 3 ft gap.
+    expect(yardLines(query)).toEqual([
+      ['Board fence', '291 ft', null],
+      ['Dry-stacked stone wall', '22 ft', null],
+    ]);
   });
 
   it('adds up every fence of a style and keeps the styles apart', () => {

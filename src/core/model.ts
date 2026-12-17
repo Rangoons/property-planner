@@ -83,11 +83,9 @@ export type FenceStyle = 'board' | 'stone';
  * terrain. A change of style partway along is two fences sharing an end
  * point (the same coordinates).
  *
- * Gates and gaps (#32) are openings placed along the fence at an `offset`
+ * Gates and gaps (#32) are `openings` placed along the fence at an `offset`
  * (feet along the chain from its first point, closing segment included) with
- * a width, the counterpart of `Opening` on a wall. They arrive as an
- * `openings` list here, and `fenceSegments` already reports each segment's
- * start offset to place them by.
+ * a width, the counterpart of `Opening` on a wall.
  */
 export interface Fence {
   id: Id;
@@ -97,6 +95,26 @@ export interface Fence {
   /** At least two, in drawing order. */
   points: Vec2[];
   closed: boolean;
+  /**
+   * Gates and gaps, in the order they were placed. Absent when there are
+   * none, so fences saved before gates existed need no migration.
+   */
+  openings?: FenceOpening[];
+}
+
+/** The kinds of opening a fence takes: a single or double gate in a board fence, a gap in a stone wall. */
+export type FenceOpeningStyle = 'gate.single' | 'gate.double' | 'gap.stone';
+
+/**
+ * A gate or gap in a fence. It lies wholly within one run of the fence (it
+ * can't run past a fence point), centered `offset` feet along the fence from
+ * its first point and `width` feet wide.
+ */
+export interface FenceOpening {
+  id: Id;
+  style: FenceOpeningStyle;
+  offset: number;
+  width: number;
 }
 
 /** A piece of ground covered with one material. */
