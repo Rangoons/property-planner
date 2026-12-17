@@ -174,6 +174,15 @@ export interface Deck {
   id: Id;
   /** In the order they were drawn. */
   rects: DeckRect[];
+  /** A decking swatch (`decking.*`); cedar when missing. */
+  decking?: SwatchId;
+  /** The railing's own decking swatch; missing when the railing matches the deck. */
+  railing?: SwatchId;
+  /**
+   * The ids (`DeckEdge.id`, e.g. `0,0>16,0`) of outline edges whose railing
+   * is switched off. An id that no longer names an edge does nothing.
+   */
+  railingOff?: string[];
 }
 
 /** One rectangle of a deck, on the plan, square to the grid: `x0 < x1` and `y0 < y1`. */

@@ -12,6 +12,9 @@ import {
   removeDeckRect,
   resizeDeckRect,
   newDeckRect,
+  setDecking,
+  setEdgeRailing,
+  setRailing,
   type DeckMove,
   type DeckToolPreview,
   type DeckView,
@@ -219,6 +222,8 @@ export type HitTarget =
   | { kind: 'opening'; openingId: Id }
   /** One rectangle of a deck on the current level. */
   | { kind: 'deck'; deckId: Id; rectId: Id }
+  /** One outline edge of a deck on the current level (its railing, whether or not it has one), by `DeckEdge.id`. */
+  | { kind: 'deckEdge'; deckId: Id; edgeId: string }
   /** A surface in the yard. Only the Yard tab can select it. */
   | { kind: 'surface'; surfaceId: Id }
   /** A run of a fence (`segment` counts from its first point). Only the Yard tab can select it. */
@@ -258,6 +263,8 @@ export type Selection =
   | { kind: 'opening'; id: Id }
   /** A rectangle of a deck: `id` is the deck, `rectId` the rectangle that was picked. */
   | { kind: 'deck'; id: Id; rectId: Id }
+  /** One outline edge of a deck: `id` is the deck, `edgeId` the `DeckEdge.id`. */
+  | { kind: 'deckEdge'; id: Id; edgeId: string }
   | { kind: 'surface'; id: Id }
   /** One run of a fence, counting from its first point. */
   | { kind: 'fence'; id: Id; segment: number }
@@ -309,9 +316,29 @@ export type SelectionView =
   /**
    * A rectangle of a deck. `width` and `length` are the rectangle's sides
    * (along x and y), e.g. `16'`; `area` is the whole deck's, e.g. `320 sq ft`;
-   * `rects` is how many rectangles the deck is drawn from.
+   * `rects` is how many rectangles the deck is drawn from. `decking` and
+   * `railing` are swatch ids; `railingMatchesDeck` is false when the
+   * railing was given its own.
    */
-  | { kind: 'deck'; id: Id; rectId: Id; width: string; length: string; size: string; area: string; label: string; rects: number }
+  | {
+      kind: 'deck';
+      id: Id;
+      rectId: Id;
+      width: string;
+      length: string;
+      size: string;
+      area: string;
+      label: string;
+      rects: number;
+      decking: SwatchId;
+      railing: SwatchId;
+      railingMatchesDeck: boolean;
+    }
+  /**
+   * One outline edge of a deck. `railing` is whether it has a railing now;
+   * `againstWall` edges have none and can't be given one.
+   */
+  | { kind: 'deckEdge'; id: Id; edgeId: string; length: string; railing: boolean; againstWall: boolean }
   /**
    * A yard surface. `name` is the name the user gave it, '' when it has none;
    * `label` is what the 3D view shows, e.g. "Gravel · 2,140 sq ft".
@@ -476,6 +503,8 @@ export type ToolName = 'select' | 'room' | 'wall' | 'deck' | 'paint' | 'floor' |
 const SWATCH_TOOLS = {
   paint: 'paint',
   floor: 'floor',
+  /** Decking is picked under Floors and applied by the Floors tool, to decks only. */
+  decking: 'floor',
   siding: 'siding',
   backsplash: 'backsplash',
   surface: 'surface',
@@ -606,6 +635,12 @@ export type Command =
   | { type: 'deleteDeck'; deckId: Id }
   /** Removes one rectangle of a deck; what is left stays, as two decks if it falls apart. */
   | { type: 'deleteDeckRect'; rectId: Id }
+  /** Gives a deck a decking swatch (`decking.*`). Ignored for any other swatch. */
+  | { type: 'setDeckDecking'; deckId: Id; decking: SwatchId }
+  /** Gives a deck's railing its own decking swatch, or `null` to match the deck again. */
+  | { type: 'setDeckRailing'; deckId: Id; railing: SwatchId | null }
+  /** Switches the railing along one deck edge (`DeckEdge.id`) on or off. Ignored for an edge against a house wall. */
+  | { type: 'setDeckEdgeRailing'; deckId: Id; edgeId: string; on: boolean }
   /**
    * Paints the room-facing side of every wall around the room `face` looks
    * into. On an outside face, paints just that face.
@@ -1807,6 +1842,13 @@ export function createEditor(options: EditorOptions = {}): Editor {
       if (activeTool === 'floor' && picked.floor && target.kind === 'room') {
         if (run({ type: 'setFloor', roomId: target.roomId, floor: picked.floor })) notify();
       }
+      // Decking goes on decks only: on the boards, or, on the railing, as the railing's own color.
+      if (activeTool === 'floor' && picked.floor && target.kind === 'deck') {
+        if (run({ type: 'setDeckDecking', deckId: target.deckId, decking: picked.floor })) notify();
+      }
+      if (activeTool === 'floor' && picked.floor && target.kind === 'deckEdge') {
+        if (run({ type: 'setDeckRailing', deckId: target.deckId, railing: picked.floor })) notify();
+      }
       return;
     }
     // The swatch tools act only on clicks; the Surface tool also draws.
@@ -2448,6 +2490,20 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
       return withProject(editDecks(project, (decks) => removeDeck(decks, command.deckId), command.deckId));
     case 'deleteDeckRect':
       return withProject(editDecks(project, (decks) => removeDeckRect(decks, command.rectId, newId), command.rectId));
+    case 'setDeckDecking':
+      return withProject(editDecks(project, (decks) => setDecking(decks, command.deckId, command.decking), command.deckId));
+    case 'setDeckRailing':
+      return withProject(editDecks(project, (decks) => setRailing(decks, command.deckId, command.railing), command.deckId));
+    case 'setDeckEdgeRailing': {
+      const level = levelWith(project, (l) => l.decks.some((d) => d.id === command.deckId));
+      if (!level) return state;
+      return withProject(
+        editLevel(project, level.id, (l) => {
+          const decks = setEdgeRailing(l, command.deckId, command.edgeId, command.on);
+          return decks === l.decks ? l : { ...l, decks };
+        }),
+      );
+    }
     case 'deleteWall': {
       const level = levelWith(project, (l) => l.walls.some((w) => w.id === command.wallId));
       if (!level) return state;
@@ -2465,7 +2521,7 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
     }
     case 'deleteSelection': {
       const selection = state.selection;
-      if (!selection) return state;
+      if (!selection || selection.kind === 'deckEdge') return state;
       const next = applyCommand(
         state,
         selection.kind === 'wall'
@@ -2886,6 +2942,8 @@ function selectionOf(target: HitTarget, yardSelectable: boolean, yard: Yard): Se
       return { kind: 'opening', id: target.openingId };
     case 'deck':
       return { kind: 'deck', id: target.deckId, rectId: target.rectId };
+    case 'deckEdge':
+      return { kind: 'deckEdge', id: target.deckId, edgeId: target.edgeId };
     case 'surface':
       return yardSelectable ? { kind: 'surface', id: target.surfaceId } : null;
     case 'fence':
@@ -2981,7 +3039,17 @@ function selectionView(level: Level, selection: Selection, rise: number, yard: Y
       area: formatArea(view!.area),
       label: view!.label,
       rects: deck.rects.length,
+      decking: view!.decking,
+      railing: view!.railing,
+      railingMatchesDeck: view!.railingMatchesDeck,
     };
+  }
+  if (selection.kind === 'deckEdge') {
+    const deck = level.decks.find((d) => d.id === selection.id);
+    const [view] = deck ? deckViews({ ...level, decks: [deck] }, 0, () => 0) : [];
+    const edge = view?.edges.find((e) => e.id === selection.edgeId);
+    if (!edge) return null;
+    return { kind: 'deckEdge', id: selection.id, edgeId: edge.id, length: formatLength(edge.length), railing: edge.railing, againstWall: edge.againstWall };
   }
   if (selection.kind === 'wall') {
     const length = wallLength(level, selection.id);

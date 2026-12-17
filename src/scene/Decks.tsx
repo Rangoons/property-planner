@@ -5,12 +5,13 @@ import type { Id } from '../core/model';
 import { toolEvent, useEditorQuery } from '../store';
 import { fromScene, sceneYaw, toScene } from './coords';
 import { pickOnClick } from './picking';
+import { swatchById } from '../core/swatches';
 
 const SELECTED_TINT = '#8fb8f5';
-/** Cedar, until decking can be picked. */
-const DECKING = '#a8794f';
+/** Posts and the underside stay plain wood whatever the decking is. */
 const POST = '#8a6a49';
-const RAILING = '#b58b62';
+/** How wide a strip along an edge is, for clicking its railing (or the place it could go). */
+const EDGE_HIT_WIDTH = 1;
 /** Lifts the boards a hair above the level's floor, so they don't flicker against the grid. */
 const DECK_LIFT = 0.01;
 const POST_SIZE = 0.33;
@@ -36,6 +37,8 @@ export function Decks({ levelId, elevation, current, opacity }: Props) {
   const decks = useEditorQuery((q) => q.decks(levelId), [levelId]);
   const selection = useEditorQuery((q) => (current ? q.selection() : null), [current]);
   const selecting = useEditorQuery((q) => current && q.activeTool() === 'select', [current]);
+  // Clicking decking with the Floors tool puts it on the deck, or on its railing.
+  const flooring = useEditorQuery((q) => current && q.activeTool() === 'floor', [current]);
   return (
     <group>
       {decks.map((deck) => (
@@ -50,11 +53,11 @@ export function Decks({ levelId, elevation, current, opacity }: Props) {
               castShadow
               receiveShadow
               onPointerDown={selecting ? grab(deck, piece.rectId, elevation) : undefined}
-              onClick={selecting ? pickOnClick(() => ({ kind: 'deck', deckId: deck.deckId, rectId: piece.rectId })) : undefined}
+              onClick={selecting || flooring ? pickOnClick(() => ({ kind: 'deck', deckId: deck.deckId, rectId: piece.rectId })) : undefined}
             >
               <boxGeometry args={[piece.x1 - piece.x0, deck.thickness, piece.y1 - piece.y0]} />
               <meshStandardMaterial
-                color={selection?.kind === 'deck' && selection.rectId === piece.rectId ? SELECTED_TINT : DECKING}
+                color={selection?.kind === 'deck' && selection.rectId === piece.rectId ? SELECTED_TINT : colorOf(deck.decking)}
                 roughness={0.9}
                 transparent={opacity < 1}
                 opacity={opacity}
@@ -67,8 +70,25 @@ export function Decks({ levelId, elevation, current, opacity }: Props) {
           {deck.edges
             .filter((edge) => edge.railing)
             .map((edge) => (
-              <Railing key={edge.id} edge={edge} height={deck.railingHeight} opacity={opacity} />
+              <Railing
+                key={edge.id}
+                edge={edge}
+                height={deck.railingHeight}
+                color={selection?.kind === 'deckEdge' && selection.edgeId === edge.id ? SELECTED_TINT : colorOf(deck.railing)}
+                opacity={opacity}
+              />
             ))}
+          {(selecting || flooring) &&
+            deck.edges
+              .filter((edge) => !edge.againstWall && (selecting || edge.railing))
+              .map((edge) => (
+                <EdgeStrip
+                  key={edge.id}
+                  edge={edge}
+                  deckId={deck.deckId}
+                  selected={selection?.kind === 'deckEdge' && selection.edgeId === edge.id}
+                />
+              ))}
         </group>
       ))}
     </group>
@@ -88,10 +108,10 @@ function Post({ post, elevation, opacity }: { post: DeckPost; elevation: number;
 }
 
 /** A top rail and a bottom rail along an edge, with a baluster at each end. */
-function Railing({ edge, height, opacity }: { edge: DeckEdge; height: number; opacity: number }) {
+function Railing({ edge, height, color, opacity }: { edge: DeckEdge; height: number; color: string; opacity: number }) {
   const center = { x: (edge.from.x + edge.to.x) / 2, y: (edge.from.y + edge.to.y) / 2 };
   const angle = Math.atan2(edge.to.y - edge.from.y, edge.to.x - edge.from.x);
-  const material = <meshStandardMaterial color={RAILING} roughness={0.9} transparent={opacity < 1} opacity={opacity} />;
+  const material = <meshStandardMaterial color={color} roughness={0.9} transparent={opacity < 1} opacity={opacity} />;
   return (
     <group position={toScene(center, DECK_LIFT)} rotation={[0, sceneYaw(angle), 0]}>
       <mesh position={[0, height, 0]} castShadow>
@@ -109,6 +129,30 @@ function Railing({ edge, height, opacity }: { edge: DeckEdge; height: number; op
         </mesh>
       ))}
     </group>
+  );
+}
+
+/** A swatch's color, for the boards and the railing. */
+const colorOf = (swatchId: string) => swatchById(swatchId)?.color ?? '#a8794f';
+
+/**
+ * An invisible strip along a deck edge to click: it selects the edge, so
+ * its railing can be switched off or back on, and takes decking for the
+ * railing. It is faintly shown while selected, which also marks an edge whose railing is off.
+ */
+function EdgeStrip({ edge, deckId, selected }: { edge: DeckEdge; deckId: Id; selected: boolean }) {
+  const center = { x: (edge.from.x + edge.to.x) / 2, y: (edge.from.y + edge.to.y) / 2 };
+  const angle = Math.atan2(edge.to.y - edge.from.y, edge.to.x - edge.from.x);
+  return (
+    <mesh
+      position={toScene(center, DECK_LIFT + 0.05)}
+      rotation={[0, sceneYaw(angle), 0]}
+      onClick={pickOnClick(() => ({ kind: 'deckEdge', deckId, edgeId: edge.id }))}
+      visible={selected}
+    >
+      <boxGeometry args={[edge.length, 0.05, EDGE_HIT_WIDTH]} />
+      <meshBasicMaterial color={SELECTED_TINT} transparent opacity={0.6} />
+    </mesh>
   );
 }
 

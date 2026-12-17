@@ -4,7 +4,7 @@ import { BRUSH_KINDS, BRUSH_NAMES, MAX_BRUSH_SIZE, MIN_BRUSH_SIZE, MODES, STAIRS
 import { FENCE_OPENING_CATALOG, FENCE_STYLE_IDS, FENCE_STYLES } from '../core/fences';
 import { STAIRS_ID } from '../core/stairs';
 import { MAX_PATH_WIDTH, MIN_PATH_WIDTH } from '../core/yard';
-import { BACKSPLASHES, FLOORS, PAINT, SIDING, SURFACES, type SwatchSet } from '../core/swatches';
+import { BACKSPLASHES, DECKING, FLOORS, PAINT, SIDING, SURFACES, type SwatchSet } from '../core/swatches';
 import { formatLength, parseLength } from '../core/units';
 import { pickFenceStyle, pickItem, selectTool, setBrushSize, setMode, setPathWidth, setSurfaceKind, setTerrainBrush, useEditorQuery } from '../store';
 import { FenceOpeningThumbnail } from './FenceOpeningThumbnail';
@@ -343,7 +343,7 @@ export function BottomPanel() {
               ))}
             </nav>
             {isSwatchCategory(category) ? (
-              <SwatchPicker set={SWATCH_SETS[category]} />
+              <SwatchPicker set={SWATCH_SETS[category]} also={category === 'floor' ? DECKING : undefined} />
             ) : (
               <div className="catalog-items">
                 {catalogCategory(category).map((entry) => (

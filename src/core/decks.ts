@@ -9,8 +9,9 @@
 
 import { EPSILON, signedArea } from './geometry';
 import { TOUCH_EPSILON, unionBoxes, type Box } from './footprints';
-import type { Deck, DeckRect, Id, Level, Vec2 } from './model';
+import type { Deck, DeckRect, Id, Level, SwatchId, Vec2 } from './model';
 import type { IdGenerator } from './project';
+import { DECKING, DEFAULT_DECKING, swatchSetOf } from './swatches';
 import { formatArea, formatLength, GRID_SIZE } from './units';
 
 /** How thick the deck is under its surface (boards and joists), in feet. Posts hold up its underside. */
@@ -71,7 +72,10 @@ export function joinDecks(previous: readonly Deck[], newId: IdGenerator): Deck[]
     if (taken.has(first)) return { ...first, id: newId(), rects: part };
     taken.add(first);
     const same = first.rects.length === part.length && first.rects.every((r, i) => r === part[i]);
-    return same ? first : { ...first, rects: part };
+    if (same) return first;
+    // Decks that were joined into this one keep their switched-off railings.
+    const off = [...new Set([...new Set(part.map((r) => owner.get(r)!))].flatMap((d) => d.railingOff ?? []))];
+    return { ...first, rects: part, ...(off.length > 0 ? { railingOff: off } : {}) };
   });
   // Nothing changed: hand back what we were given.
   return next.length === previous.length && next.every((deck, i) => deck === previous[i]) ? (previous as Deck[]) : next;
@@ -95,8 +99,28 @@ export const deckOfRect = (decks: readonly Deck[], rectId: Id): Deck | undefined
 export function moveDeck(decks: readonly Deck[], deckId: Id, by: Vec2, newId: IdGenerator): Deck[] {
   const deck = decks.find((d) => d.id === deckId);
   if (!deck || (by.x === 0 && by.y === 0)) return decks as Deck[];
-  const moved = decks.map((d) => (d === deck ? { ...d, rects: shiftRects(d.rects, by) } : d));
+  const moved = decks.map((d) => (d === deck ? shiftDeck(d, by) : d));
   return joinDecks(moved, newId);
+}
+
+/** A deck slid by `by`: its rectangles, and the edges whose railings are off, go with it. */
+function shiftDeck(deck: Deck, by: Vec2): Deck {
+  return {
+    ...deck,
+    rects: shiftRects(deck.rects, by),
+    ...(deck.railingOff ? { railingOff: deck.railingOff.map((id) => shiftEdgeId(id, by)) } : {}),
+  };
+}
+
+/** The id an outline edge has once its deck has slid by `by`. */
+function shiftEdgeId(id: string, by: Vec2): string {
+  return id
+    .split('>')
+    .map((end) => {
+      const [x = NaN, y = NaN] = end.split(',').map(Number);
+      return `${tidy(x + by.x)},${tidy(y + by.y)}`;
+    })
+    .join('>');
 }
 
 function shiftRects(rects: readonly DeckRect[], by: Vec2): DeckRect[] {
@@ -143,6 +167,43 @@ export function removeDeckRect(decks: readonly Deck[], rectId: Id, newId: IdGene
   return joinDecks(rest.length === 0 ? decks.filter((d) => d !== deck) : decks.map((d) => (d === deck ? { ...d, rects: rest } : d)), newId);
 }
 
+/** Gives a deck its decking; the same decks when it isn't a decking swatch or the deck has it already. */
+export function setDecking(decks: readonly Deck[], deckId: Id, decking: SwatchId): Deck[] {
+  const deck = decks.find((d) => d.id === deckId);
+  if (!deck || swatchSetOf(decking) !== DECKING || (deck.decking ?? DEFAULT_DECKING) === decking) return decks as Deck[];
+  return decks.map((d) => (d === deck ? { ...d, decking } : d));
+}
+
+/** Gives a deck's railing its own decking swatch, or null to match the deck again. */
+export function setRailing(decks: readonly Deck[], deckId: Id, railing: SwatchId | null): Deck[] {
+  const deck = decks.find((d) => d.id === deckId);
+  if (!deck) return decks as Deck[];
+  if (railing === null) {
+    if (deck.railing === undefined) return decks as Deck[];
+    const { railing: _own, ...matched } = deck;
+    return decks.map((d) => (d === deck ? matched : d));
+  }
+  if (swatchSetOf(railing) !== DECKING || deck.railing === railing) return decks as Deck[];
+  return decks.map((d) => (d === deck ? { ...d, railing } : d));
+}
+
+/**
+ * Switches the railing along one outline edge of a deck off or back on.
+ * The same decks when the deck has no such edge, the edge is against a
+ * house wall (it has no railing to switch), or it is already as asked.
+ */
+export function setEdgeRailing(level: Level, deckId: Id, edgeId: string, on: boolean): Deck[] {
+  const deck = level.decks.find((d) => d.id === deckId);
+  const [view] = deck ? deckViews({ ...level, decks: [deck] }, 0, () => 0) : [];
+  const edge = view?.edges.find((e) => e.id === edgeId);
+  if (!deck || !edge || edge.againstWall || edge.railing === on) return level.decks;
+  const others = (deck.railingOff ?? []).filter((id) => id !== edgeId);
+  const { railingOff: _was, ...rest } = deck;
+  const off = on ? others : [...others, edgeId];
+  const next: Deck = off.length > 0 ? { ...rest, railingOff: off } : rest;
+  return level.decks.map((d) => (d === deck ? next : d));
+}
+
 /** The area, in square feet, of the ground a level's decks cover, apart from the level's rooms. */
 export function deckArea(level: Pick<Level, 'decks'>): number {
   return level.decks.reduce((sum, deck) => sum + areaOf(deck.rects), 0);
@@ -182,7 +243,7 @@ export interface DeckEdge {
   length: number;
   /** Whether a house wall on the deck's level runs along this edge, which then needs no railing. */
   againstWall: boolean;
-  /** Whether the wood railing runs along it: every edge that isn't against a house wall. */
+  /** Whether the wood railing runs along it: every edge that isn't against a house wall, unless its railing is switched off. */
   railing: boolean;
 }
 
@@ -226,6 +287,12 @@ export interface DeckView {
   edges: DeckEdge[];
   /** How tall the railing stands. */
   railingHeight: number;
+  /** The deck's decking swatch: cedar until another is given. */
+  decking: SwatchId;
+  /** The railing's swatch: the decking unless the railing was given its own. */
+  railing: SwatchId;
+  /** Whether the railing takes the deck's decking. */
+  railingMatchesDeck: boolean;
   /** Posts down to the terrain, along the edges that aren't against a wall. */
   posts: DeckPost[];
   /** Square feet. */
@@ -253,7 +320,8 @@ export function deckViews(
   moving: DeckMove | null = null,
 ): DeckView[] {
   return level.decks.map((deck) => {
-    const rects = moving?.deckId === deck.id ? shiftRects(deck.rects, moving.by) : deck.rects;
+    const shown = moving?.deckId === deck.id ? shiftDeck(deck, moving.by) : deck;
+    const rects = shown.rects;
     const pieces = unionBoxes(rects.map(boxOf)).map((box): DeckPiece => {
       const cx = (box.x0 + box.x1) / 2;
       const cy = (box.y0 + box.y1) / 2;
@@ -261,7 +329,7 @@ export function deckViews(
       return { rectId: owner.id, ...box };
     });
     const [outline = [], ...holes] = outlineLoops(rects);
-    const edges = outlineEdges([outline, ...holes], level);
+    const edges = outlineEdges([outline, ...holes], level, new Set(shown.railingOff));
     const area = pieces.reduce((sum, b) => sum + (b.x1 - b.x0) * (b.y1 - b.y0), 0);
     return {
       deckId: deck.id,
@@ -274,6 +342,9 @@ export function deckViews(
       holes,
       edges,
       railingHeight: DECK_RAILING_HEIGHT,
+      decking: deck.decking ?? DEFAULT_DECKING,
+      railing: deck.railing ?? deck.decking ?? DEFAULT_DECKING,
+      railingMatchesDeck: deck.railing === undefined,
       posts: deckPosts(edges, elevation - DECK_THICKNESS, groundHeight),
       area,
       label: `Deck · ${formatArea(area)}`,
@@ -338,7 +409,7 @@ function straighten(loop: Vec2[]): Vec2[] {
 }
 
 /** The edge pieces of the loops, split where a house wall of the level starts or stops running along them. */
-function outlineEdges(loops: readonly (readonly Vec2[])[], level: Level): DeckEdge[] {
+function outlineEdges(loops: readonly (readonly Vec2[])[], level: Level, railingOff: ReadonlySet<string>): DeckEdge[] {
   const corners = new Map(level.corners.map((c) => [c.id, c.position]));
   // Each square-on wall as the strip it covers along its own axis: `axis` x runs east-west.
   interface Strip {
@@ -384,13 +455,14 @@ function outlineEdges(loops: readonly (readonly Vec2[])[], level: Level): DeckEd
         const [s, e] = forward ? [piece.c0, piece.c1] : [piece.c1, piece.c0];
         const a = horizontal ? { x: s, y: line } : { x: line, y: s };
         const b = horizontal ? { x: e, y: line } : { x: line, y: e };
+        const id = `${a.x},${a.y}>${b.x},${b.y}`;
         edges.push({
-          id: `${a.x},${a.y}>${b.x},${b.y}`,
+          id,
           from: a,
           to: b,
           length: tidy(Math.abs(e - s)),
           againstWall: piece.against,
-          railing: !piece.against,
+          railing: !piece.against && !railingOff.has(id),
         });
       }
     });

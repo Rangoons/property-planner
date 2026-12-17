@@ -11,7 +11,7 @@ import {
   type CabinetLook,
   type CabinetLookChoice,
 } from '../core/cabinetLooks';
-import { CABINET_COLORS, COUNTERTOPS, SURFACES } from '../core/swatches';
+import { CABINET_COLORS, COUNTERTOPS, SURFACES, swatchById } from '../core/swatches';
 import { formatLength } from '../core/units';
 import { cancelSize, pressEnter, pressEscape, shortcutBlocked, commitSize, dispatch, rotate, typeSize, useEditorQuery } from '../store';
 
@@ -115,9 +115,33 @@ export function SidePanel() {
           <SizeInput key={`${selection.rectId}-w`} field="deckWidth" label="Width" value={selection.width} />
           <SizeInput key={`${selection.rectId}-l`} field="deckLength" label="Length" value={selection.length} />
           <p className="side-panel-hint">Width grows the rectangle east and length grows it south. Drag a deck to slide the whole deck.</p>
+          <p className="side-panel-hint">
+            Decking: {swatchById(selection.decking)?.name ?? 'Cedar'}. Railing: {selection.railingMatchesDeck ? 'matches the deck' : swatchById(selection.railing)?.name}.
+            Pick decking under Floors in Decorate and click the deck, or its railing for the railing's own color.
+          </p>
+          {!selection.railingMatchesDeck && (
+            <button type="button" onClick={() => dispatch({ type: 'setDeckRailing', deckId: selection.id, railing: null })}>
+              Match railing to deck
+            </button>
+          )}
           {selection.rects > 1 && (
             <button type="button" onClick={() => dispatch({ type: 'deleteDeck', deckId: selection.id })}>
               Delete whole deck
+            </button>
+          )}
+        </>
+      ) : selection.kind === 'deckEdge' ? (
+        <>
+          <h2>Deck edge</h2>
+          <p className="side-panel-size">{selection.length}</p>
+          {selection.againstWall ? (
+            <p className="side-panel-hint">This edge is against a house wall, so it has no railing.</p>
+          ) : (
+            <button
+              type="button"
+              onClick={() => dispatch({ type: 'setDeckEdgeRailing', deckId: selection.id, edgeId: selection.edgeId, on: !selection.railing })}
+            >
+              {selection.railing ? 'Switch railing off' : 'Switch railing on'}
             </button>
           )}
         </>
@@ -135,9 +159,11 @@ export function SidePanel() {
           <SizeInput key={selection.id} field="wallLength" label="Length" value={selection.size} />
         </>
       )}
-      <button type="button" onClick={deleteSelection}>
-        Delete
-      </button>
+      {selection.kind !== 'deckEdge' && (
+        <button type="button" onClick={deleteSelection}>
+          Delete
+        </button>
+      )}
     </aside>
   );
 }
