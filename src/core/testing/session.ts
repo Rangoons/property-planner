@@ -1,21 +1,93 @@
-import { createEditor, type Command, type Editor, type Queries, type ToolEvent } from '../editor';
+import {
+  createEditor,
+  type Command,
+  type Editor,
+  type HitTarget,
+  type Queries,
+  type SizeField,
+  type ToolEvent,
+  type ToolName,
+} from '../editor';
+import type { Vec2 } from '../model';
 
 /** One thing the user does, in the order they do it. */
 export type SessionStep =
   | { tool: ToolEvent }
+  | { selectTool: ToolName }
   | { typed: string }
-  | { command: Command };
+  | { pickSwatch: string }
+  | { justThisWall: boolean }
+  /** Typing into a size field in the side panel. */
+  | { size: SizeField; typed: string }
+  /** Enter in a size field: keeps the size. */
+  | 'enter'
+  /** Escape in a size field: puts things back. */
+  | 'escape'
+  | { command: Command }
+  | { pickItem: string }
+  | { rotate: number }
+  | 'undo'
+  | 'redo';
 
 /** Deterministic ids, so tests read the same on every run. */
-function sequentialIds() {
+export function sequentialIds() {
   let n = 0;
   return () => `id-${++n}`;
 }
 
 function playStep(editor: Editor, step: SessionStep): void {
-  if ('tool' in step) editor.toolEvent(step.tool);
+  if (step === 'undo') editor.undo();
+  else if (step === 'redo') editor.redo();
+  else if (step === 'enter') editor.commitSize();
+  else if (step === 'escape') editor.cancelSize();
+  else if ('size' in step) editor.typeSize(step.size, step.typed);
+  else if ('tool' in step) editor.toolEvent(step.tool);
+  else if ('selectTool' in step) editor.selectTool(step.selectTool);
   else if ('typed' in step) editor.typeValue(step.typed);
+  else if ('pickSwatch' in step) editor.pickSwatch(step.pickSwatch);
+  else if ('justThisWall' in step) editor.setJustThisWall(step.justThisWall);
+  else if ('pickItem' in step) editor.pickItem(step.pickItem);
+  else if ('rotate' in step) editor.rotate(step.rotate);
   else editor.dispatch(step.command);
+}
+
+/** Pressing at `from`, moving through `via`, and releasing at `to`. */
+export function drag(from: Vec2, to: Vec2, ...via: Vec2[]): SessionStep[] {
+  return [
+    { tool: { type: 'pointerDown', point: from } },
+    ...via.map((point): SessionStep => ({ tool: { type: 'pointerMove', point } })),
+    { tool: { type: 'pointerMove', point: to } },
+    { tool: { type: 'pointerUp', point: to } },
+  ];
+}
+
+/** Clicking something in the 3D view, optionally holding the accent-wall key. */
+export function click(target: HitTarget, { modifier = false } = {}): SessionStep {
+  return { tool: { type: 'click', target, ...(modifier ? { modifier } : {}) } };
+}
+
+/** Picking the Room tool and dragging out one rectangle. */
+export function drawRoom(from: Vec2, to: Vec2): SessionStep[] {
+  return [{ selectTool: 'room' }, ...drag(from, to)];
+}
+
+/** Picking the Wall tool and dragging out one wall. */
+export function drawWall(from: Vec2, to: Vec2): SessionStep[] {
+  return [{ selectTool: 'wall' }, ...drag(from, to)];
+}
+
+/** Picking a catalog item and dragging it in to drop at `at`. */
+export function placeItem(catalogId: string, at: Vec2): SessionStep[] {
+  return [
+    { pickItem: catalogId },
+    { tool: { type: 'pointerMove', point: at } },
+    { tool: { type: 'pointerUp', point: at } },
+  ];
+}
+
+/** Plays the steps against an editor the test already has. */
+export function play(editor: Editor, steps: SessionStep[]): void {
+  for (const step of steps) playStep(editor, step);
 }
 
 /**
@@ -24,6 +96,6 @@ function playStep(editor: Editor, step: SessionStep): void {
  */
 export function playSession(steps: SessionStep[]): Queries {
   const editor = createEditor({ newId: sequentialIds() });
-  for (const step of steps) playStep(editor, step);
+  play(editor, steps);
   return editor.query;
 }

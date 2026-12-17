@@ -1,0 +1,100 @@
+// Schema migrations (SPEC.md §6): saved and exported projects must keep
+// opening after the app is updated. Every project records the schema version
+// it was written with; loading one runs the migrations from that version up
+// to the current one, in order.
+import { SCHEMA_VERSION, type Project } from './model';
+
+/** Project data as stored, before it is known to fit the current schema. */
+export type StoredProject = Record<string, unknown>;
+
+/** Upgrades a project from one schema version to the next. */
+export type Migration = (project: StoredProject) => StoredProject;
+
+/**
+ * Each migration keyed by the version it upgrades from: `migrations[n]`
+ * turns a version n project into a version n + 1 one. The runner sets
+ * `schemaVersion`, so a migration only changes the data.
+ */
+export interface Migrations {
+  /** The version the app writes. */
+  currentVersion: number;
+  steps: Record<number, Migration>;
+}
+
+/** The app's migrations. Add one here, and bump SCHEMA_VERSION, whenever the model changes shape. */
+export const MIGRATIONS: Migrations = {
+  currentVersion: SCHEMA_VERSION,
+  steps: {},
+};
+
+/** A project that can't be opened, with a message for the user. */
+export class ProjectFileError extends Error {
+  override name = 'ProjectFileError';
+}
+
+/**
+ * Brings stored project data up to the current schema and checks its shape.
+ * Throws a ProjectFileError when it can't be opened.
+ */
+export function migrateProject(data: unknown, migrations: Migrations = MIGRATIONS): Project {
+  if (!isRecord(data)) throw new ProjectFileError('This file has no project in it.');
+  const from = data.schemaVersion;
+  if (typeof from !== 'number' || !Number.isInteger(from) || from < 1) {
+    throw new ProjectFileError('This file has no project version, so it can’t be opened.');
+  }
+  if (from > migrations.currentVersion) {
+    throw new ProjectFileError('This project was saved by a newer version of the app. Reload the app to update it, then try again.');
+  }
+  let project: StoredProject = data;
+  for (let version = from; version < migrations.currentVersion; version++) {
+    const step = migrations.steps[version];
+    if (!step) throw new Error(`No migration from schema version ${version}`);
+    project = { ...step(project), schemaVersion: version + 1 };
+  }
+  if (!isProject(project)) throw new ProjectFileError('This file is damaged or is not a project file.');
+  return project;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+const isId = (value: unknown): value is string => typeof value === 'string' && value !== '';
+const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const isVec2 = (value: unknown) => isRecord(value) && isNumber(value.x) && isNumber(value.y);
+const isArrayOf = (value: unknown, check: (item: unknown) => boolean) => Array.isArray(value) && value.every(check);
+
+/** Enough of a shape check that the editor can't trip over a damaged project. */
+function isProject(p: StoredProject): p is StoredProject & Project {
+  const site = p.site;
+  if (!isId(p.id) || typeof p.name !== 'string' || !isId(p.activePlanId)) return false;
+  if (!isRecord(site) || !(site.imageId === null || isId(site.imageId))) return false;
+  if (!isNumber(site.feetPerPixel) || !isNumber(site.rotationDeg) || !isVec2(site.offset)) return false;
+  const size = site.imageSize;
+  if (!(size === null || (isRecord(size) && isNumber(size.width) && isNumber(size.height)))) return false;
+  if (p.lastExportedAt !== undefined && !(typeof p.lastExportedAt === 'string' && !Number.isNaN(Date.parse(p.lastExportedAt)))) return false;
+  if (!isArrayOf(p.plans, isPlan) || (p.plans as unknown[]).length === 0) return false;
+  return (p.plans as Plan[]).some((plan) => plan.id === p.activePlanId);
+}
+
+type Plan = { id: string; levels: { id: string }[]; groundLevelId: string };
+
+function isPlan(plan: unknown): boolean {
+  if (!isRecord(plan) || !isId(plan.id) || typeof plan.name !== 'string' || !isId(plan.groundLevelId)) return false;
+  if (!isArrayOf(plan.levels, isLevel)) return false;
+  return (plan.levels as { id: string }[]).some((level) => level.id === plan.groundLevelId);
+}
+
+function isLevel(level: unknown): boolean {
+  if (!isRecord(level) || !isId(level.id) || typeof level.name !== 'string') return false;
+  if (!isNumber(level.ceilingHeight) || !isNumber(level.floorThickness)) return false;
+  const corners = level.corners;
+  if (!isArrayOf(corners, (c) => isRecord(c) && isId(c.id) && isVec2(c.position))) return false;
+  const cornerIds = new Set((corners as { id: string }[]).map((c) => c.id));
+  const isWall = (w: unknown) =>
+    isRecord(w) && isId(w.id) && cornerIds.has(w.start as string) && cornerIds.has(w.end as string) &&
+    isNumber(w.thickness) && isRecord(w.left) && isRecord(w.right);
+  if (!isArrayOf(level.walls, isWall)) return false;
+  const isRoom = (r: unknown) => isRecord(r) && isId(r.id) && typeof r.name === 'string' && isArrayOf(r.wallIds, isId);
+  return isArrayOf(level.rooms, isRoom) && Array.isArray(level.openings) && Array.isArray(level.items);
+}

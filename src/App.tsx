@@ -1,16 +1,23 @@
 import { Scene } from './scene/Scene';
-import { useEditorQuery } from './store';
+import { PropertySetup } from './setup/PropertySetup';
+import { AreaSummary } from './ui/AreaSummary';
+import { BottomPanel } from './ui/BottomPanel';
+import { ExportReminder } from './ui/ExportReminder';
+import { SidePanel } from './ui/SidePanel';
+import { TopBar } from './ui/TopBar';
+import { ViewButtons } from './ViewButtons';
 
 export function App() {
-  const planName = useEditorQuery((q) => q.activePlan().name);
-  const levelName = useEditorQuery((q) => q.groundLevel().name);
-
   return (
     <div className="app">
-      <header className="top-bar">
-        {planName} · {levelName}
-      </header>
+      <TopBar />
+      <AreaSummary />
       <Scene />
+      <ViewButtons />
+      <BottomPanel />
+      <ExportReminder />
+      <SidePanel />
+      <PropertySetup />
     </div>
   );
 }

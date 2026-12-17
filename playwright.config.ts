@@ -1,7 +1,15 @@
 import { defineConfig, devices } from '@playwright/test';
 import { BASE_PATH } from './vite.config';
 
-const PORT = 4173;
+// A port of its own per checkout, so worktrees running smoke tests at once
+// don't serve each other's builds. PORT overrides it.
+const PORT = Number(process.env.PORT) || 4173 + (hashOf(process.cwd()) % 800);
+
+function hashOf(text: string): number {
+  let hash = 0;
+  for (const char of text) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return hash;
+}
 
 // Builds the production app and serves it under the GitHub Pages base path.
 export default defineConfig({
@@ -27,7 +35,8 @@ export default defineConfig({
   webServer: {
     command: `npm run build && npm run preview -- --port ${PORT} --strictPort`,
     url: `http://localhost:${PORT}${BASE_PATH}`,
-    reuseExistingServer: !process.env.CI,
+    // Never reuse a server: it may be serving another checkout's build.
+    reuseExistingServer: false,
     timeout: 120_000,
   },
 });

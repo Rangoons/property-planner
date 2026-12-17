@@ -17,9 +17,14 @@ export interface Project {
 }
 
 export interface Site {
+  /** The satellite image, held in the image store. */
   imageId: Id | null;
+  /** The image's size in pixels. */
+  imageSize: { width: number; height: number } | null;
   feetPerPixel: number;
+  /** Clockwise as seen from above (plan x is east and y is north, up the screen in top view). */
   rotationDeg: number;
+  /** Where the image's center sits, in plan coordinates. */
   offset: Vec2;
 }
 
@@ -45,6 +50,23 @@ export interface Level {
   openings: Opening[];
   items: Item[];
   roof?: RoofSettings;
+  /**
+   * The level's kitchen-wide cabinet look (see cabinetLooks.ts): door
+   * style, color and hardware for every cabinet without its own setting.
+   * Unset choices use the defaults.
+   */
+  kitchen?: KitchenLook;
+}
+
+/** Kitchen-wide cabinet choices; each is the catalog id of a door style, cabinet color swatch, hardware style or finish. */
+export interface KitchenLook {
+  /** Never `glass`: that is only for uppers. */
+  doorStyle?: string;
+  /** Set when uppers take a different style from the rest: glass fronts. */
+  upperDoorStyle?: string;
+  color?: SwatchId;
+  hardware?: string;
+  hardwareFinish?: string;
 }
 
 export interface Corner {
@@ -65,6 +87,18 @@ export interface Wall {
   /** Each face is relative to the start→end direction. */
   left: WallFinish;
   right: WallFinish;
+}
+
+/**
+ * A side of a wall, relative to its start→end direction. With plan x east
+ * and y north, `left` is the side a walker going start→end has on the left.
+ */
+export type WallSide = 'left' | 'right';
+
+/** One face of one wall. */
+export interface WallFace {
+  wallId: Id;
+  side: WallSide;
 }
 
 export interface WallFinish {

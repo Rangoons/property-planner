@@ -48,3 +48,19 @@ describe('listening for changes', () => {
     expect(calls).toBe(1);
   });
 });
+
+describe('replacing the project', () => {
+  it('puts the tool and any placing or dragging back to nothing', () => {
+    const editor = createEditor();
+    editor.pickItem('window.single');
+    expect(editor.query.activeTool()).toBe('place');
+    expect(editor.query.isMovingOpening()).toBe(true);
+
+    editor.replaceProject(createEditor().query.project());
+
+    expect(editor.query.activeTool()).toBe('select');
+    expect(editor.query.pickedOpening()).toBeNull();
+    expect(editor.query.isMovingOpening()).toBe(false);
+    expect(editor.query.isDraggingItem()).toBe(false);
+  });
+});

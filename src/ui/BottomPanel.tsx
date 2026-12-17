@@ -1,0 +1,212 @@
+import { Fragment, useState, type ReactNode } from 'react';
+import { catalogCategory, catalogEntry, openingCatalog, type CatalogCategory, type OpeningEntry } from '../core/catalog';
+import { STAIRS_NEED_LEVEL_ABOVE, type ToolName } from '../core/editor';
+import { STAIRS_ID } from '../core/stairs';
+import { BACKSPLASHES, FLOORS, PAINT, SIDING, type SwatchSet } from '../core/swatches';
+import { pickItem, selectTool, useEditorQuery } from '../store';
+import { ItemThumbnail } from './ItemThumbnail';
+import { OpeningThumbnail } from './OpeningThumbnail';
+import { SwatchPicker } from './SwatchPicker';
+
+const STAIRS = catalogEntry(STAIRS_ID)!;
+
+const OPENING_GROUPS: { label: string; entries: OpeningEntry[] }[] = [
+  { label: 'Doors', entries: openingCatalog('door') },
+  { label: 'Windows', entries: openingCatalog('window') },
+  { label: 'Openings', entries: openingCatalog('opening') },
+];
+
+type Mode = 'build' | 'decorate';
+
+type SwatchCategory = 'paint' | 'floor' | 'siding' | 'backsplash';
+type DecorateCategory = SwatchCategory | Exclude<CatalogCategory, 'stairs'>;
+
+/** The Decorate catalog's categories. */
+const DECORATE_CATEGORIES: readonly { id: DecorateCategory; name: string }[] = [
+  { id: 'paint', name: PAINT.name },
+  { id: 'floor', name: FLOORS.name },
+  { id: 'siding', name: SIDING.name },
+  { id: 'kitchen', name: 'Kitchen' },
+  { id: 'appliance', name: 'Appliances' },
+  { id: 'backsplash', name: BACKSPLASHES.name },
+  { id: 'furniture', name: 'Furniture' },
+];
+
+const SWATCH_SETS: Record<SwatchCategory, SwatchSet> = {
+  paint: PAINT,
+  floor: FLOORS,
+  siding: SIDING,
+  backsplash: BACKSPLASHES,
+};
+
+const isSwatchCategory = (category: DecorateCategory): category is SwatchCategory => category in SWATCH_SETS;
+
+const BUILD_TOOLS: { tool: ToolName; label: string; icon: ReactNode }[] = [
+  {
+    tool: 'room',
+    label: 'Room',
+    icon: (
+      <svg viewBox="0 0 48 48" aria-hidden="true">
+        <rect x="8" y="8" width="32" height="32" rx="1" fill="#f2efe8" stroke="#55606a" strokeWidth="5" />
+      </svg>
+    ),
+  },
+  {
+    tool: 'wall',
+    label: 'Wall',
+    icon: (
+      <svg viewBox="0 0 48 48" aria-hidden="true">
+        <line x1="10" y1="38" x2="38" y2="10" stroke="#55606a" strokeWidth="6" strokeLinecap="square" />
+      </svg>
+    ),
+  },
+];
+
+export function BottomPanel() {
+  const [mode, setMode] = useState<Mode>('build');
+  const [category, setCategory] = useState<DecorateCategory>('paint');
+  const activeTool = useEditorQuery((q) => q.activeTool());
+  const placing = useEditorQuery((q) => q.itemPreview()?.catalogId ?? q.pickedOpening());
+  const canPlaceStairs = useEditorQuery((q) => q.canPlaceStairs());
+  // Shown after pressing Stairs on a level with nothing above it.
+  const [stairsHelp, setStairsHelp] = useState(false);
+  if (stairsHelp && canPlaceStairs) setStairsHelp(false);
+
+  const switchMode = (next: Mode) => {
+    setMode(next);
+    selectTool('select');
+  };
+
+  return (
+    <footer className="bottom-panel">
+      <nav className="mode-tabs" role="tablist">
+        {(['build', 'decorate'] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            role="tab"
+            aria-selected={mode === m}
+            className={mode === m ? 'active' : ''}
+            onClick={() => switchMode(m)}
+          >
+            {m === 'build' ? 'Build' : 'Decorate'}
+          </button>
+        ))}
+      </nav>
+      <div className="catalog">
+        {mode === 'build' &&
+          BUILD_TOOLS.map(({ tool, label, icon }) => (
+            <button
+              key={tool}
+              type="button"
+              className={`catalog-item${activeTool === tool ? ' active' : ''}`}
+              aria-pressed={activeTool === tool}
+              onClick={() => selectTool(activeTool === tool ? 'select' : tool)}
+            >
+              {icon}
+              <span>{label}</span>
+            </button>
+          ))}
+        {mode === 'build' && <h3 className="catalog-category">Stairs</h3>}
+        {mode === 'build' && (
+          <button
+            type="button"
+            className={`catalog-item${placing === STAIRS.id ? ' active' : ''}`}
+            aria-pressed={placing === STAIRS.id}
+            title={canPlaceStairs ? 'Drag stairs into the house' : STAIRS_NEED_LEVEL_ABOVE}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.preventDefault();
+              if (canPlaceStairs) pickItem(STAIRS.id);
+              else setStairsHelp(true);
+            }}
+          >
+            <ItemThumbnail entry={STAIRS} />
+            <span>Stairs</span>
+          </button>
+        )}
+        {mode === 'build' && stairsHelp && (
+          <p className="catalog-message" role="status">
+            {STAIRS_NEED_LEVEL_ABOVE}{' '}
+            <button type="button" onClick={() => setStairsHelp(false)}>
+              OK
+            </button>
+          </p>
+        )}
+        {mode === 'build' &&
+          OPENING_GROUPS.map(({ label, entries }) => (
+            <Fragment key={label}>
+              <h3 className="catalog-category">{label}</h3>
+              {entries.map((entry) => (
+                <button
+                  key={entry.id}
+                  type="button"
+                  className={`catalog-item${placing === entry.id ? ' active' : ''}`}
+                  aria-pressed={placing === entry.id}
+                  title={`Drag ${entry.kind === 'opening' ? 'an opening' : `a ${entry.name.toLowerCase()}`} onto a wall`}
+                  onPointerDown={(e) => {
+                    if (e.button !== 0) return;
+                    e.preventDefault();
+                    pickItem(entry.id);
+                  }}
+                >
+                  <OpeningThumbnail entry={entry} />
+                  <span>{entry.name}</span>
+                </button>
+              ))}
+            </Fragment>
+          ))}
+        {mode === 'decorate' && (
+          <>
+            <nav className="catalog-categories" aria-label="Decorate">
+              {DECORATE_CATEGORIES.map(({ id, name }) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={category === id ? 'active' : ''}
+                  aria-pressed={category === id}
+                  onClick={() => {
+                    setCategory(id);
+                    selectTool('select');
+                  }}
+                >
+                  {name}
+                </button>
+              ))}
+            </nav>
+            {isSwatchCategory(category) ? (
+              <SwatchPicker set={SWATCH_SETS[category]} />
+            ) : (
+              <div className="catalog-items">
+                {catalogCategory(category).map((entry) => (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    className={`catalog-item${placing === entry.id ? ' active' : ''}`}
+                    aria-pressed={placing === entry.id}
+                    title={
+                      entry.sink
+                        ? `Drag a ${entry.name.toLowerCase()} into a sink base`
+                        : category === 'kitchen' || category === 'appliance'
+                          ? `Drag a ${entry.name.toLowerCase()} against a wall or beside a cabinet`
+                          : `Drag a ${entry.name.toLowerCase()} into a room`
+                    }
+                    // Pressing picks the item up: drag it into the view and let go, or click and then click the floor.
+                    onPointerDown={(e) => {
+                      if (e.button !== 0) return;
+                      e.preventDefault();
+                      pickItem(entry.id);
+                    }}
+                  >
+                    <ItemThumbnail entry={entry} />
+                    <span>{entry.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </footer>
+  );
+}
