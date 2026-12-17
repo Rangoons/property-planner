@@ -272,3 +272,31 @@ describe('undoing siding', () => {
     expect(query.wallSolids()).toEqual([]);
   });
 });
+
+describe('the paint tool on an outside face', () => {
+  it('does nothing, as siding covers the face, and leaves no undo step', () => {
+    const before = playSession(room);
+
+    const query = playSession([
+      ...room,
+      { pickSwatch: 'paint.sage' },
+      clickWall(before, A, B, south),
+      'undo',
+    ]);
+
+    expect(query.wallSolids()).toEqual([]);
+  });
+
+  it('still paints an inside face', () => {
+    const before = playSession(room);
+
+    const query = playSession([
+      ...room,
+      { pickSwatch: 'paint.sage' },
+      clickWall(before, A, B, p(6, 5), true),
+      'undo',
+    ]);
+
+    expect(query.wallSolids()).toHaveLength(4);
+  });
+});

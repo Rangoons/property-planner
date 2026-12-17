@@ -938,6 +938,9 @@ export function createEditor(options: EditorOptions = {}): Editor {
       if (activeTool === 'paint' && picked.paint && target.kind === 'wall') {
         const face = { wallId: target.wallId, side: target.face };
         const accent = justThisWall || event.modifier === true;
+        // Siding covers an outside face, so painting it would change nothing you can see.
+        const level = activeLevels(state.project).find((l) => l.walls.some((w) => w.id === face.wallId));
+        if (level && isOutsideFace(level, face)) return;
         if (run({ type: accent ? 'paintWall' : 'paintRoom', face, paint: picked.paint })) notify();
       }
       if (activeTool === 'siding' && picked.siding && target.kind === 'wall') {
