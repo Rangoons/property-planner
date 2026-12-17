@@ -432,6 +432,7 @@ function SurfaceFields({ surface }: { surface: Extract<SelectionView, { kind: 's
         }}
       />
       <p className="side-panel-size">{surface.area}</p>
+      {surface.pathWidth !== null && <SizeInput key={`${surface.id}-width`} field="pathWidth" label="Width" value={surface.pathWidth} />}
       <section className="side-panel-swatches" aria-label="Material">
         <span>Material</span>
         <div className="side-panel-swatch-grid">
@@ -453,7 +454,7 @@ function SurfaceFields({ surface }: { surface: Extract<SelectionView, { kind: 's
       <button type="button" onClick={() => dispatch({ type: 'sendSurfaceToBack', surfaceId: surface.id })}>
         Send to back
       </button>
-      <p className="side-panel-hint">Drag it to move it. The newest surface shows on top where they overlap.</p>
+      <p className="side-panel-hint">Drag it to move it. {surface.pathWidth !== null ? 'Corners round off by themselves. ' : ''}The newest surface shows on top where they overlap.</p>
     </>
   );
 }
