@@ -136,6 +136,26 @@ export function drawWall(from: Vec2, to: Vec2): SessionStep[] {
   return [{ selectTool: 'wall' }, ...drag(from, to)];
 }
 
+/** Picking the Deck tool (in Build) and dragging out one rectangle, snapped to the 6" grid. */
+export function drawDeck(from: Vec2, to: Vec2): SessionStep[] {
+  return [{ selectTool: 'deck' }, ...drag(from, to)];
+}
+
+/** Clicking one rectangle of a deck with the Select tool. */
+export function selectDeck(deckId: string, rectId: string): SessionStep[] {
+  return [{ selectTool: 'select' }, click({ kind: 'deck', deckId, rectId })];
+}
+
+/** Grabbing a deck rectangle at `from` with the Select tool and dropping it with the pointer at `to`: the whole deck slides. */
+export function dragDeck(deckId: string, rectId: string, from: Vec2, to: Vec2): SessionStep[] {
+  return [
+    { selectTool: 'select' },
+    { tool: { type: 'pointerDown', point: from, target: { kind: 'deck', deckId, rectId } } },
+    { tool: { type: 'pointerMove', point: to } },
+    { tool: { type: 'pointerUp', point: to } },
+  ];
+}
+
 /**
  * Opening the Yard tab, picking a material (or keeping the one already
  * picked) and dragging out one rectangle surface.

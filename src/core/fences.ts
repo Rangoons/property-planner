@@ -72,6 +72,14 @@ export const fenceLength = (fence: Pick<Fence, 'points' | 'closed'>): number =>
   fenceSegments(fence).reduce((sum, segment) => sum + segment.length, 0);
 
 /**
+ * The length of a fence that is actually fence, in feet: the area summary
+ * counts this. It is the full length of the chain until gates and gaps are
+ * subtracted; any change to what counts as fence (openings along it, say)
+ * belongs here and nowhere else.
+ */
+export const fenceRunLength = (fence: Pick<Fence, 'points' | 'closed'>): number => fenceLength(fence);
+
+/**
  * Where a fence's posts stand: at every point, and between them at the
  * style's spacing (each segment is divided into equal bays no longer than
  * that). A closed fence has no extra post where it joins up.

@@ -8,7 +8,7 @@ import { ItemPreview } from './Items';
 import { Levels, OnCurrentLevel } from './Levels';
 import { Lighting } from './Lighting';
 import { OpeningPreview } from './Openings';
-import { GroundInput, RoomToolPreview, WallToolPreview } from './RoomTool';
+import { DeckToolPreview, GroundInput, RoomToolPreview, WallToolPreview } from './RoomTool';
 
 // One scene unit is one foot, matching the editor core.
 export function Scene() {
@@ -46,6 +46,7 @@ export function Scene() {
         <OpeningPreview />
         <RoomToolPreview />
         <WallToolPreview />
+        <DeckToolPreview />
         <GroundInput />
       </OnCurrentLevel>
       <GroundInput yard />
