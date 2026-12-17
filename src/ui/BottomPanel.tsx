@@ -1,11 +1,12 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { catalogCategory, catalogEntry, openingCatalog, type CatalogCategory, type OpeningEntry } from '../core/catalog';
 import { BRUSH_KINDS, BRUSH_NAMES, MAX_BRUSH_SIZE, MIN_BRUSH_SIZE, MODES, STAIRS_NEED_LEVEL_ABOVE, type Mode, type ToolName } from '../core/editor';
+import { FENCE_STYLE_IDS, FENCE_STYLES } from '../core/fences';
 import { STAIRS_ID } from '../core/stairs';
 import { MAX_PATH_WIDTH, MIN_PATH_WIDTH } from '../core/yard';
 import { BACKSPLASHES, FLOORS, PAINT, SIDING, SURFACES, type SwatchSet } from '../core/swatches';
 import { formatLength, parseLength } from '../core/units';
-import { pickItem, selectTool, setBrushSize, setMode, setPathWidth, setSurfaceKind, setTerrainBrush, useEditorQuery } from '../store';
+import { pickFenceStyle, pickItem, selectTool, setBrushSize, setMode, setPathWidth, setSurfaceKind, setTerrainBrush, useEditorQuery } from '../store';
 import { ItemThumbnail } from './ItemThumbnail';
 import { OpeningThumbnail } from './OpeningThumbnail';
 import { SwatchPicker } from './SwatchPicker';
@@ -137,6 +138,7 @@ export function BottomPanel() {
   const [category, setCategory] = useState<DecorateCategory>('paint');
   const mode = useEditorQuery((q) => q.mode());
   const activeTool = useEditorQuery((q) => q.activeTool());
+  const pickedFenceStyle = useEditorQuery((q) => q.pickedFenceStyle());
   const placing = useEditorQuery((q) => q.itemPreview()?.catalogId ?? q.pickedOpening());
   const canPlaceStairs = useEditorQuery((q) => q.canPlaceStairs());
   // Shown after pressing Stairs on a level with nothing above it.
@@ -224,6 +226,34 @@ export function BottomPanel() {
           ))}
         {mode === 'yard' && (
           <>
+            {FENCE_STYLE_IDS.map((style) => {
+              const pressed = activeTool === 'fence' && pickedFenceStyle === style;
+              return (
+                <button
+                  key={style}
+                  type="button"
+                  className={`catalog-item${pressed ? ' active' : ''}`}
+                  aria-pressed={pressed}
+                  title="Click points to draw a fence; click the first point to close it, or press Enter to end it"
+                  onClick={() => (pressed ? selectTool('select') : pickFenceStyle(style))}
+                >
+                  <svg viewBox="0 0 48 48" aria-hidden="true">
+                    {style === 'board' ? (
+                      <>
+                        <line x1="4" y1="20" x2="44" y2="20" stroke="#b38b5d" strokeWidth="4" />
+                        <line x1="4" y1="30" x2="44" y2="30" stroke="#b38b5d" strokeWidth="4" />
+                        {[8, 24, 40].map((x) => (
+                          <line key={x} x1={x} y1="12" x2={x} y2="38" stroke="#7d5c3b" strokeWidth="5" />
+                        ))}
+                      </>
+                    ) : (
+                      <rect x="4" y="16" width="40" height="18" rx="3" fill="#8d8a84" stroke="#55606a" strokeWidth="2" />
+                    )}
+                  </svg>
+                  <span>{FENCE_STYLES[style].name}</span>
+                </button>
+              );
+            })}
             {YARD_TOOLS.map(({ tool, label, hint, icon }) => (
               <button
                 key={tool}

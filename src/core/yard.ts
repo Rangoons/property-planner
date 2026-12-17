@@ -15,7 +15,7 @@ import { formatArea, formatLength } from './units';
 export const OUTDOOR_GRID = 1;
 
 /** A plan's yard before anything is drawn in it. */
-export const emptyYard = (): Yard => ({ surfaces: [], items: [], terrain: flatTerrain() });
+export const emptyYard = (): Yard => ({ surfaces: [], fences: [], items: [], terrain: flatTerrain() });
 
 /** How close, in feet, the pointer must be to a yard point or house corner to snap onto it. */
 export const OUTDOOR_SNAP_DISTANCE = 0.75;
@@ -79,9 +79,9 @@ function lockTo45(from: Vec2, point: Vec2): Vec2 {
 /** The points the user placed to draw a surface: its outline's corners, or a path's centerline points. */
 export const surfaceAnchors = (surface: Surface): Vec2[] => (surface.geometry.kind === 'path' ? surface.geometry.centerline : surface.geometry.outline);
 
-/** The points a new outdoor point can snap onto: the corners of the plan's houses (every level) and the points of its surfaces. */
+/** The points a new outdoor point can snap onto: the corners of the plan's houses (every level) and the points of its surfaces and fences. */
 export function outdoorAnchors(levels: readonly Level[], yard: Yard): Vec2[] {
-  return [...levels.flatMap((level) => level.corners.map((corner) => corner.position)), ...yard.surfaces.flatMap(surfaceAnchors)];
+  return [...levels.flatMap((level) => level.corners.map((corner) => corner.position)), ...yard.surfaces.flatMap(surfaceAnchors), ...yard.fences.flatMap((fence) => fence.points)];
 }
 
 /** What the Surface tool draws: a shape corner by corner (or a dragged rectangle), or a path along a centerline. */

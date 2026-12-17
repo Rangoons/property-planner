@@ -595,7 +595,7 @@ describe('saving the terrain', () => {
 
   it('is damaged when the terrain makes no sense', () => {
     const current = playSession([]).project();
-    const broken = (terrain: unknown) => () => migrateProject({ ...current, plans: [{ ...current.plans[0], yard: { surfaces: [], items: [], terrain } }] });
+    const broken = (terrain: unknown) => () => migrateProject({ ...current, plans: [{ ...current.plans[0], yard: { surfaces: [], fences: [], items: [], terrain } }] });
 
     expect(broken({ cellSize: 4, heights: { '1,2': 3 } })).not.toThrow();
     expect(broken({ cellSize: 0, heights: {} })).toThrow();

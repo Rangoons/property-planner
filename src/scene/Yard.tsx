@@ -4,11 +4,12 @@ import { useMemo } from 'react';
 import { BufferGeometry, DoubleSide, Float32BufferAttribute, Plane, Shape, Vector2, Vector3 } from 'three';
 import { inExtentFrame, type BrushKind, type TerrainExtent } from '../core/terrain';
 import type { TerrainMesh } from '../core/editor';
+import type { FenceView } from '../core/fences';
 import type { SurfaceToolPreview as SurfaceToolPreviewData, SurfaceView } from '../core/yard';
 import { swatchById } from '../core/swatches';
 import { toolEvent, useEditorQuery } from '../store';
 import { useSatelliteTexture } from './Ground';
-import { fromScene, toScene } from './coords';
+import { fromScene, sceneYaw, toScene } from './coords';
 import { ItemModel } from './Items';
 import { pickOnClick } from './picking';
 
@@ -31,6 +32,8 @@ export function Yard() {
       <Surfaces />
       <YardItems />
       <SurfaceToolPreview />
+      <Fences />
+      <FenceToolPreview />
       <BrushCursor />
     </group>
   );
@@ -132,6 +135,119 @@ function grabItem(itemId: string) {
     const point = e.ray.intersectPlane(GROUND, hit) ? fromScene(hit) : fromScene(e.point);
     toolEvent({ type: 'pointerDown', point, target: { kind: 'yardItem', itemId } });
   };
+}
+
+/** Wood for a board fence, grey stone for a dry-stacked wall. Posts stand a little darker than the boards. */
+const FENCE_LOOK = {
+  board: { body: '#b38b5d', post: '#7d5c3b', thickness: 0.15, postSize: 0.4, postRise: 0.25 },
+  stone: { body: '#8d8a84', post: '#6f6d68', thickness: 1.5, postSize: 1.9, postRise: 0.3 },
+} as const;
+
+/**
+ * Every fence, standing on the ground (the terrain will lift it later, so the
+ * fence stores only 2D points): a board panel or stone wall along each run and
+ * a post at each post position. Only clickable with the Select tool in Yard.
+ */
+function Fences() {
+  const fences = useEditorQuery((q) => q.fences());
+  const selected = useEditorQuery((q) => {
+    const selection = q.selection();
+    return selection?.kind === 'fence' ? selection : null;
+  });
+  const selecting = useEditorQuery((q) => q.mode() === 'yard' && q.activeTool() === 'select');
+  return (
+    <group>
+      {fences.map((fence) => (
+        <FenceMesh
+          key={fence.fenceId}
+          fence={fence}
+          selectedSegment={selected?.id === fence.fenceId ? selected.segment.index : null}
+          selecting={selecting}
+        />
+      ))}
+    </group>
+  );
+}
+
+function FenceMesh({ fence, selectedSegment, selecting }: { fence: FenceView; selectedSegment: number | null; selecting: boolean }) {
+  const look = FENCE_LOOK[fence.style];
+  const selectedLook = (on: boolean) => ({ emissive: on ? SELECTED_TINT : '#000000', emissiveIntensity: on ? 0.4 : 0 });
+  // Where each post stands, matched to the fence point it is on (if any) so it can be grabbed.
+  const pointIndex = (post: { x: number; y: number }) => fence.points.findIndex((p) => p.x === post.x && p.y === post.y);
+  return (
+    <group>
+      {fence.segments.map((segment) => {
+        const angle = Math.atan2(segment.to.y - segment.from.y, segment.to.x - segment.from.x);
+        const middle = { x: (segment.from.x + segment.to.x) / 2, y: (segment.from.y + segment.to.y) / 2 };
+        const rise = fence.style === 'board' ? 0.15 : 0;
+        const height = fence.style === 'board' ? fence.height - 0.4 : fence.height;
+        return (
+          <mesh
+            key={segment.index}
+            position={toScene(middle, rise + height / 2)}
+            rotation={[0, sceneYaw(angle), 0]}
+            castShadow
+            receiveShadow
+            onClick={selecting ? pickOnClick(() => ({ kind: 'fence', fenceId: fence.fenceId, segment: segment.index })) : undefined}
+          >
+            <boxGeometry args={[segment.length, height, look.thickness]} />
+            <meshStandardMaterial color={look.body} roughness={fence.style === 'stone' ? 1 : 0.8} {...selectedLook(selectedSegment === segment.index)} />
+          </mesh>
+        );
+      })}
+      {fence.posts.map((post, i) => {
+        const index = pointIndex(post);
+        return (
+          <mesh
+            key={i}
+            position={toScene(post, (fence.height + look.postRise) / 2)}
+            castShadow
+            onPointerDown={selecting && index >= 0 ? grabPoint(fence.fenceId, index) : undefined}
+            onClick={selecting && index >= 0 ? pickOnClick(() => ({ kind: 'fencePoint', fenceId: fence.fenceId, index })) : undefined}
+          >
+            <boxGeometry args={[look.postSize, fence.height + look.postRise, look.postSize]} />
+            <meshStandardMaterial color={look.post} roughness={0.9} />
+          </mesh>
+        );
+      })}
+    </group>
+  );
+}
+
+/** Starts dragging a fence point with a plain left press on its post; other presses are left to the camera. */
+function grabPoint(fenceId: string, index: number) {
+  return (e: ThreeEvent<PointerEvent>) => {
+    if (e.button !== 0 || e.altKey || e.shiftKey || e.metaKey || e.ctrlKey) return;
+    e.stopPropagation();
+    toolEvent({ type: 'pointerDown', point: fromScene(e.point), target: { kind: 'fencePoint', fenceId, index } });
+  };
+}
+
+/** The fence being clicked out: its line so far to the pointer, a dot on each point, and the length of the last run. */
+function FenceToolPreview() {
+  const preview = useEditorQuery((q) => q.fenceToolPreview());
+  const points = useMemo(() => (preview ? [...preview.points, preview.cursor] : []), [preview]);
+  const line = useMemo(() => new BufferGeometry().setFromPoints(points.map((p) => new Vector3(...toScene(p, 0.6)))), [points]);
+  if (!preview) return null;
+  const last = preview.points[preview.points.length - 1]!;
+  const middle = { x: (last.x + preview.cursor.x) / 2, y: (last.y + preview.cursor.y) / 2 };
+  return (
+    <group>
+      <line>
+        <primitive object={line} attach="geometry" />
+        <lineBasicMaterial color="#3d8bfd" />
+      </line>
+      {preview.points.map((point, i) => (
+        <mesh key={i} position={toScene(point, 0.65)}>
+          <sphereGeometry args={[i === 0 && preview.points.length >= 3 ? 0.6 : 0.35, 12, 8]} />
+          <meshBasicMaterial color={i === 0 && preview.closes ? '#ffffff' : '#3d8bfd'} />
+        </mesh>
+      ))}
+      <Html position={toScene(middle, 0.8)} center className="size-label">
+        {preview.label}
+      </Html>
+    </group>
+  );
 }
 
 function Surfaces() {
