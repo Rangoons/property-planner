@@ -126,7 +126,22 @@ export function dragSurface(surfaceId: string, from: Vec2, to: Vec2): SessionSte
   ];
 }
 
-/** Picking a catalog item and dragging it in to drop at `at`. */
+/** In the Yard tab, clicking a tree or raised bed with the Select tool. */
+export function selectYardItem(itemId: string): SessionStep[] {
+  return [{ mode: 'yard' }, click({ kind: 'yardItem', itemId })];
+}
+
+/** In the Yard tab, grabbing a tree or raised bed at `from` with the Select tool and dropping it with the pointer at `to`. */
+export function dragYardItem(itemId: string, from: Vec2, to: Vec2): SessionStep[] {
+  return [
+    { mode: 'yard' },
+    { tool: { type: 'pointerDown', point: from, target: { kind: 'yardItem', itemId } } },
+    { tool: { type: 'pointerMove', point: to } },
+    { tool: { type: 'pointerUp', point: to } },
+  ];
+}
+
+/** Picking a catalog item (a yard item too: its tab opens first) and dragging it in to drop at `at`. */
 export function placeItem(catalogId: string, at: Vec2): SessionStep[] {
   return [
     { pickItem: catalogId },

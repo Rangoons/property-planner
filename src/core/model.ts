@@ -4,7 +4,7 @@ export type Id = string;
 export type Vec2 = { x: number; y: number };
 export type SwatchId = string;
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export interface Project {
   schemaVersion: number;
@@ -47,6 +47,12 @@ export interface Plan {
 export interface Yard {
   /** In drawing order: the first is at the back and the last is on top. */
   surfaces: Surface[];
+  /**
+   * Outdoor items from the catalog's yard category: trees and raised beds.
+   * They are ordinary items, but belong to the yard rather than to a level.
+   * Their `position` is where they stand on the ground; `elevation` is unused.
+   */
+  items: Item[];
 }
 
 /** A piece of ground covered with one material. */

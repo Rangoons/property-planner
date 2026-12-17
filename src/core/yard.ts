@@ -14,7 +14,7 @@ import { formatArea, formatLength } from './units';
 export const OUTDOOR_GRID = 1;
 
 /** A plan's yard before anything is drawn in it. */
-export const emptyYard = (): Yard => ({ surfaces: [] });
+export const emptyYard = (): Yard => ({ surfaces: [], items: [] });
 
 /** Snaps a point to the outdoor grid. */
 export function snapOutdoor(point: Vec2): Vec2 {
