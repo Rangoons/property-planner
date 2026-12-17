@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { catalogCategory, catalogEntry, OPENING_CATALOG } from '../core/catalog';
+import { FENCE_STYLE_IDS, FENCE_STYLES } from '../core/fences';
 import { isSinkBase } from '../core/sinks';
 import type { SelectionView, SizeField, StairsView } from '../core/editor';
 import type { StairDirection } from '../core/stairs';
@@ -122,6 +123,8 @@ export function SidePanel() {
         </>
       ) : selection.kind === 'surface' ? (
         <SurfaceFields key={selection.id} surface={selection} />
+      ) : selection.kind === 'fence' ? (
+        <FenceFields key={selection.id} fence={selection} />
       ) : selection.kind === 'yardItem' ? (
         <YardItemFields key={selection.id} item={selection} />
       ) : (
@@ -389,6 +392,39 @@ function OpeningFields({ opening }: { opening: Extract<SelectionView, { kind: 'o
   );
 }
 
+/** A yard fence: its style, height, and the length of the selected run (click another run to read it). */
+function FenceFields({ fence }: { fence: Extract<SelectionView, { kind: 'fence' }> }) {
+  return (
+    <>
+      <h2>{fence.styleName}</h2>
+      <p className="side-panel-size">
+        {fence.length} {fence.closed ? 'around' : 'long'}
+      </p>
+      <div className="side-panel-row">
+        {FENCE_STYLE_IDS.map((style) => (
+          <button
+            key={style}
+            type="button"
+            aria-pressed={fence.style === style}
+            className={fence.style === style ? 'active' : ''}
+            onClick={() => dispatch({ type: 'setFenceStyle', fenceId: fence.id, style })}
+          >
+            {FENCE_STYLES[style].name}
+          </button>
+        ))}
+      </div>
+      <SizeInput key={`${fence.id}-h`} field="fenceHeight" label="Height" value={fence.height} />
+      <SizeInput
+        key={`${fence.id}-${fence.segment.index}`}
+        field="fenceLength"
+        label={`Run ${fence.segment.index + 1} of ${fence.segment.count}`}
+        value={fence.segment.length}
+      />
+      <p className="side-panel-hint">Click a post or a run to pick it. Drag a post to move that point.</p>
+    </>
+  );
+}
+
 /** A tree's canopy width and height, or a raised bed's width and length, to type; and turning it. */
 function YardItemFields({ item }: { item: Extract<SelectionView, { kind: 'yardItem' }> }) {
   return (
@@ -445,6 +481,7 @@ function SurfaceFields({ surface }: { surface: Extract<SelectionView, { kind: 's
         }}
       />
       <p className="side-panel-size">{surface.area}</p>
+      {surface.pathWidth !== null && <SizeInput key={`${surface.id}-width`} field="pathWidth" label="Width" value={surface.pathWidth} />}
       <section className="side-panel-swatches" aria-label="Material">
         <span>Material</span>
         <div className="side-panel-swatch-grid">
@@ -466,7 +503,7 @@ function SurfaceFields({ surface }: { surface: Extract<SelectionView, { kind: 's
       <button type="button" onClick={() => dispatch({ type: 'sendSurfaceToBack', surfaceId: surface.id })}>
         Send to back
       </button>
-      <p className="side-panel-hint">Drag it to move it. The newest surface shows on top where they overlap.</p>
+      <p className="side-panel-hint">Drag it to move it. {surface.pathWidth !== null ? 'Corners round off by themselves. ' : ''}The newest surface shows on top where they overlap.</p>
     </>
   );
 }

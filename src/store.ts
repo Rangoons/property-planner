@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 import type { ActiveTool, BrushKind, Command, Editor, Mode, Queries, SizeField, ToolEvent, ToolName } from './core/editor';
-import type { Id, SwatchId } from './core/model';
+import type { FenceStyle, Id, SwatchId } from './core/model';
+import type { SurfaceKind } from './core/yard';
 import { exportStatus, type ExportStatus } from './core/exportReminder';
 import { openEditor, startAutosave } from './core/persistence';
 import {
@@ -163,28 +164,34 @@ export function currentElevation(): number {
 
 /** Whether a tool draws or places by dragging on the ground, rather than acting on clicks. */
 export function isDrawingTool(tool: ActiveTool): boolean {
-  return tool === 'room' || tool === 'wall' || tool === 'deck' || tool === 'surface' || tool === 'terrain' || tool === 'place';
+  return tool === 'room' || tool === 'wall' || tool === 'deck' || tool === 'surface' || tool === 'fence' || tool === 'terrain' || tool === 'place';
+}
+
+/** Whether a shape, path or fence is being clicked out point by point. */
+function drawingPoints(): boolean {
+  const kind = editor.query.surfaceToolPreview()?.kind;
+  return kind === 'shape' || kind === 'path' || editor.query.fenceToolPreview() !== null;
 }
 
 /**
- * Escape: drops a shape being drawn corner by corner, otherwise puts the
- * tool down and goes back to Select.
+ * Escape: drops a shape, path or fence being drawn point by point, otherwise
+ * puts the tool down and goes back to Select.
  */
 export function pressEscape(): void {
-  if (editor.query.surfaceToolPreview()?.kind === 'shape') editor.cancelSize();
+  if (drawingPoints()) editor.cancelSize();
   else editor.selectTool('select');
 }
 
-/** Enter: closes a shape being drawn corner by corner. Returns whether there was one, so the key is only taken then. */
+/** Enter: closes a shape, or finishes a path or fence, being drawn point by point. Returns whether there was one, so the key is only taken then. */
 export function pressEnter(): boolean {
-  if (editor.query.surfaceToolPreview()?.kind !== 'shape') return false;
+  if (!drawingPoints()) return false;
   editor.commitSize();
   return true;
 }
 
 /** Whether Shift locks the active tool's edges to 45° steps, so a Shift-press draws rather than orbits the camera. */
 export function usesShiftLock(): boolean {
-  return editor.query.activeTool() === 'surface';
+  return editor.query.activeTool() === 'surface' || editor.query.activeTool() === 'fence';
 }
 
 /** Whether a left-button drag on the ground belongs to a tool (drawing or placing) rather than the camera. */
@@ -192,8 +199,20 @@ export function isDrawingToolActive(): boolean {
   return isDrawingTool(editor.query.activeTool());
 }
 
+export function pickFenceStyle(style: FenceStyle): void {
+  editor.pickFenceStyle(style);
+}
+
 export function pickSwatch(swatchId: SwatchId): void {
   editor.pickSwatch(swatchId);
+}
+
+export function setSurfaceKind(kind: SurfaceKind): void {
+  editor.setSurfaceKind(kind);
+}
+
+export function setPathWidth(feet: number): void {
+  editor.setPathWidth(feet);
 }
 
 export function setJustThisWall(on: boolean): void {

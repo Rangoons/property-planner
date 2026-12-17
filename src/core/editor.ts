@@ -1,5 +1,5 @@
 import { nanoid } from 'nanoid';
-import type { Deck, Id, Item, Level, Plan, Project, Surface, SurfaceGeometry, SwatchId, Terrain, Vec2, WallFace, WallSide, Yard } from './model';
+import type { Deck, Fence, FenceStyle, Id, Item, Level, Plan, Project, Surface, SurfaceGeometry, SwatchId, Terrain, Vec2, WallFace, WallSide, Yard } from './model';
 import { DEFAULT_SURFACE, swatchSetOf } from './swatches';
 import {
   addDeckRect,
@@ -114,22 +114,51 @@ import {
   type WallSolid,
 } from './walls';
 import {
+  addFence,
+  DEFAULT_FENCE_STYLE,
+  fencePreview,
+  fenceLength,
+  fenceSegments,
+  fenceViews,
+  FENCE_STYLES,
+  MAX_FENCE_HEIGHT,
+  MIN_FENCE_HEIGHT,
+  moveFencePoint,
+  removeFence,
+  setFenceHeight,
+  setFenceSegmentLength,
+  setFenceStyle,
+  type FenceDraft,
+  type FencePointMove,
+  type FenceToolPreview,
+  type FenceView,
+} from './fences';
+import {
   addSurface,
+  DEFAULT_PATH_WIDTH,
+  MAX_PATH_WIDTH,
+  MIN_PATH_WIDTH,
   hasSurface,
+  isPath,
   moveSurface,
   outdoorAnchors,
   rectangleOutline,
   removeSurface,
   renameSurface,
   sendSurfaceToBack,
+  setPathWidth,
   setSurfaceMaterial,
-  shapeOutline,
+  pathGeometry,
+  pathPreview,
+  shapeGeometry,
   shapePreview,
+  validGeometry,
   snapOutdoor,
   snapOutdoorPoint,
   surfacePreview,
   surfaceViews,
   type ShapeDraft,
+  type SurfaceKind,
   type SurfaceMove,
   type SurfaceToolPreview,
   type SurfaceView,
@@ -180,6 +209,10 @@ export type HitTarget =
   | { kind: 'deck'; deckId: Id; rectId: Id }
   /** A surface in the yard. Only the Yard tab can select it. */
   | { kind: 'surface'; surfaceId: Id }
+  /** A run of a fence (`segment` counts from its first point). Only the Yard tab can select it. */
+  | { kind: 'fence'; fenceId: Id; segment: number }
+  /** A post at a fence point (`index` counts from its first point): clicking selects the run that starts there, pressing on it drags the point. */
+  | { kind: 'fencePoint'; fenceId: Id; index: number }
   /** A tree or raised bed in the yard. Only the Yard tab can select it. */
   | { kind: 'yardItem'; itemId: Id }
   | { kind: 'ground' };
@@ -212,6 +245,8 @@ export type Selection =
   /** A rectangle of a deck: `id` is the deck, `rectId` the rectangle that was picked. */
   | { kind: 'deck'; id: Id; rectId: Id }
   | { kind: 'surface'; id: Id }
+  /** One run of a fence, counting from its first point. */
+  | { kind: 'fence'; id: Id; segment: number }
   | { kind: 'yardItem'; id: Id };
 
 /** What the side panel shows for the selection. */
@@ -274,6 +309,22 @@ export type SelectionView =
       /** e.g. `2,140 sq ft` */
       area: string;
       label: string;
+      /** The width of a path, e.g. `10'`; null for a shape. */
+      pathWidth: string | null;
+    }
+  /**
+   * A fence and one of its runs. `length` is the whole fence and
+   * `segment.length` the selected run, e.g. `12' 6"`; `height` is e.g. `4'`.
+   */
+  | {
+      kind: 'fence';
+      id: Id;
+      style: FenceStyle;
+      styleName: string;
+      height: string;
+      closed: boolean;
+      length: string;
+      segment: { index: number; count: number; length: string };
     }
   /**
    * A tree or raised bed. A `tree`'s `width` is its canopy and `height` its
@@ -314,7 +365,8 @@ export const STAIRS_NEED_LEVEL_ABOVE =
  * A size field in the side panel: a selected wall's length, a selected
  * rectangular room's inside width (along x) or length (along y), a
  * selected opening's width, height or sill height, selected stairs' width,
- * a selected item's width (cabinets), or the current level's ceiling height.
+ * a selected item's width (cabinets), a selected path's width, or the
+ * current level's ceiling height.
  */
 export type SizeField =
   | 'wallLength'
@@ -325,6 +377,11 @@ export type SizeField =
   | 'openingSill'
   | 'stairWidth'
   | 'itemWidth'
+  /** The selected fence's selected run: typing moves the run's end point. */
+  | 'fenceLength'
+  | 'fenceHeight'
+  /** A selected path's width. */
+  | 'pathWidth'
   /** A selected tree's canopy width and height. */
   | 'canopyWidth'
   | 'canopyHeight'
@@ -347,7 +404,10 @@ const YARD_SIZE_FIELDS = {
 const isYardSizeField = (field: SizeField): field is keyof typeof YARD_SIZE_FIELDS => field in YARD_SIZE_FIELDS;
 
 const SIZE_FIELD_KIND: Record<
-  Exclude<SizeField, 'ceilingHeight' | 'stairWidth' | 'itemWidth' | 'deckWidth' | 'deckLength' | keyof typeof YARD_SIZE_FIELDS>,
+  Exclude<
+    SizeField,
+    'ceilingHeight' | 'stairWidth' | 'itemWidth' | 'deckWidth' | 'deckLength' | 'pathWidth' | 'fenceLength' | 'fenceHeight' | keyof typeof YARD_SIZE_FIELDS
+  >,
   Selection['kind']
 > = {
   wallLength: 'wall',
@@ -375,7 +435,7 @@ export const SIZE_DOES_NOT_FIT = `That size doesn't fit here`;
  * The tools in the bottom panel. `select` is the default. `paint`, `floor`
  * and `siding` apply the picked swatch to what is clicked.
  */
-export type ToolName = 'select' | 'room' | 'wall' | 'deck' | 'paint' | 'floor' | 'siding' | 'backsplash' | 'surface' | 'terrain';
+export type ToolName = 'select' | 'room' | 'wall' | 'deck' | 'paint' | 'floor' | 'siding' | 'backsplash' | 'surface' | 'fence' | 'terrain';
 
 /**
  * The tools that use a swatch, named after the swatch set they use. All
@@ -404,7 +464,7 @@ export const MODES: readonly Mode[] = ['build', 'decorate', 'yard'];
 const MODE_TOOLS: Record<Mode, readonly ToolName[]> = {
   build: ['select', 'room', 'wall', 'deck'],
   decorate: ['select', 'paint', 'floor', 'siding', 'backsplash'],
-  yard: ['select', 'surface', 'terrain'],
+  yard: ['select', 'surface', 'fence', 'terrain'],
 };
 
 /** The mode a tool is chosen in, or null for `select`, which every mode has. */
@@ -575,9 +635,24 @@ export type Command =
   | { type: 'setSurfaceMaterial'; surfaceId: Id; material: SwatchId }
   /** Slides a surface by `by` feet. */
   | { type: 'moveSurface'; surfaceId: Id; by: Vec2 }
+  /** Sets the width of a path surface; ignored for a shape, or a width a path can't have. */
+  | { type: 'setPathWidth'; surfaceId: Id; width: number }
   /** Moves a surface under all the others. */
   | { type: 'sendSurfaceToBack'; surfaceId: Id }
   | { type: 'deleteSurface'; surfaceId: Id }
+  /**
+   * Adds a fence to the active plan's yard. `height` defaults to the style's.
+   * Ignored with fewer than two points (three when closed), or two in a row at the same place.
+   */
+  | { type: 'addFence'; points: Vec2[]; closed: boolean; style: FenceStyle; height?: number; fenceId?: Id }
+  /** Changes a fence's style; a height still at the old style's default takes the new one's. */
+  | { type: 'setFenceStyle'; fenceId: Id; style: FenceStyle }
+  | { type: 'setFenceHeight'; fenceId: Id; height: number }
+  /** Moves the end point of a run of a fence so the run is `length` feet long. */
+  | { type: 'setFenceSegmentLength'; fenceId: Id; segment: number; length: number }
+  /** Moves the fence point at `from`, and every fence point at the same place with it, to `to`. */
+  | { type: 'moveFencePoint'; from: Vec2; to: Vec2 }
+  | { type: 'deleteFence'; fenceId: Id }
   /**
    * Sculpts the active plan's terrain with one brush stroke along `path`
    * (plan points, in order), `size` feet across. Ground beyond the image's
@@ -691,6 +766,10 @@ export interface Queries {
   decks(levelId?: Id): DeckView[];
   /** The rectangle being dragged out with the Surface tool, or null. */
   surfaceToolPreview(): SurfaceToolPreview | null;
+  /** What the Surface tool draws: a shape (or rectangle), or a path. */
+  surfaceKind(): SurfaceKind;
+  /** The width, in feet, the Surface tool gives a path it draws. */
+  pathWidth(): number;
   /**
    * Whether to draw the yard: like the ground, not while working below
    * ground level. Yard things can be seen in every mode.
@@ -701,6 +780,18 @@ export interface Queries {
    * dragged shown where it is now. Empty while the yard is hidden.
    */
   surfaces(): SurfaceView[];
+  /**
+   * The yard's fences to draw, with the style, height, runs and where the
+   * posts stand, and a point being dragged shown where it is now. Empty
+   * while the yard is hidden.
+   */
+  fences(): FenceView[];
+  /** The fence being clicked out with the Fence tool, or null. */
+  fenceToolPreview(): FenceToolPreview | null;
+  /** The style the Fence tool draws, board fence until another is picked. */
+  pickedFenceStyle(): FenceStyle;
+  /** Whether a fence point is being dragged. It lies on the ground, so its drag is read there. */
+  isDraggingFence(): boolean;
   /**
    * The ground height at a plan point, in feet above the ground level's
    * floor (negative below it). 0 on untouched ground and past the satellite
@@ -720,7 +811,7 @@ export interface Queries {
   brushSize(): number;
   /** Where the brush would land while the Terrain tool is hovering over the ground, or null. */
   brushCursor(): { center: Vec2; radius: number; brush: BrushKind } | null;
-  /** The selected wall, room, deck rectangle, item, opening, surface, tree or raised bed, or null when nothing is selected. */
+  /** The selected wall, room, deck rectangle, item, opening, surface, tree, raised bed or fence run, or null when nothing is selected. */
   selection(): SelectionView | null;
   /** Boxes to draw for the walls of a level (the current level by default). */
   wallSolids(levelId?: Id): WallSolid[];
@@ -809,8 +900,14 @@ export interface Editor {
   selectTool(tool: ToolName): void;
   /** Picks a swatch from the catalog and switches to the tool that applies it. */
   pickSwatch(swatchId: SwatchId): void;
+  /** Switches to the Fence tool (in the Yard tab) drawing this style. */
+  pickFenceStyle(style: FenceStyle): void;
   /** Turns "just this wall" on or off for the paint tool. */
   setJustThisWall(on: boolean): void;
+  /** Chooses whether the Surface tool draws shapes or paths. Drops a shape or path half drawn. */
+  setSurfaceKind(kind: SurfaceKind): void;
+  /** Sets the width, in feet, of the paths the Surface tool draws next. Ignored when it isn't a width a path can have. */
+  setPathWidth(feet: number): void;
   /** Chooses the brush the Terrain tool sculpts with. Not an undo step and not saved. */
   setTerrainBrush(brush: BrushKind): void;
   /** Sets the brush's width in feet, kept between the smallest and largest size. Not an undo step and not saved. */
@@ -895,8 +992,17 @@ export function createEditor(options: EditorOptions = {}): Editor {
   let movingDeck: DeckMove | null = null;
   /** The shape being clicked out corner by corner with the Surface tool. Not saved, not undoable until it is closed. */
   let shape: ShapeDraft | null = null;
+  /** What the Surface tool draws, and the width of the paths it draws. `shape` holds the corners of either kind. */
+  let surfaceKind: SurfaceKind = 'shape';
+  let pathWidth = DEFAULT_PATH_WIDTH;
   /** The surface being dragged, and how far it has been moved so far. */
   let movingSurface: SurfaceMove | null = null;
+  /** The style the Fence tool draws. */
+  let fenceStyle: FenceStyle = DEFAULT_FENCE_STYLE;
+  /** The fence being clicked out point by point with the Fence tool. Not saved, not undoable until it is finished. */
+  let fenceDraft: FenceDraft | null = null;
+  /** The fence point being dragged with the Select tool. */
+  let movingFencePoint: FencePointMove | null = null;
   // The Terrain tool: the brush and its width (tool state, like the picked swatch), the stroke being
   // dragged with the terrain so far, the points it has passed through, and where the brush hovers.
   let terrainBrush: BrushKind = BRUSH_KINDS[0];
@@ -1050,11 +1156,17 @@ export function createEditor(options: EditorOptions = {}): Editor {
     },
     surfaceToolPreview: () => {
       if (activeTool !== 'surface') return null;
-      if (shape) return shapePreview(shape);
+      if (shape) return surfaceKind === 'path' ? pathPreview(shape, pathWidth) : shapePreview(shape);
       return drag ? surfacePreview(drag.from, drag.to) : null;
     },
+    surfaceKind: () => surfaceKind,
+    pathWidth: () => pathWidth,
     yardShown: () => query.groundShown(),
     surfaces: () => (query.yardShown() ? surfaceViews(activePlan().yard, movingSurface) : []),
+    fences: () => (query.yardShown() ? fenceViews(activePlan().yard, movingFencePoint) : []),
+    fenceToolPreview: () => (activeTool === 'fence' && fenceDraft ? fencePreview(fenceDraft) : null),
+    pickedFenceStyle: () => fenceStyle,
+    isDraggingFence: () => movingFencePoint !== null,
     groundHeight: (point) => terrainHeight(stroke?.state.terrain ?? activePlan().yard.terrain, point),
     terrainMesh: () => {
       const plan = activePlan();
@@ -1125,7 +1237,12 @@ export function createEditor(options: EditorOptions = {}): Editor {
       return openingView(query.currentLevel(), newOpening(entry, placingOpening.spot, ''));
     },
     isDraggingItem: () =>
-      moving !== null || movingOpening !== null || movingSurface !== null || movingYardItem !== null || movingDeck !== null,
+      moving !== null ||
+      movingOpening !== null ||
+      movingSurface !== null ||
+      movingYardItem !== null ||
+      movingFencePoint !== null ||
+      movingDeck !== null,
     isDraggingSurface: () => movingSurface !== null,
     isPlacingYardItem: () => placing !== null && isYardItem(placing.catalogId),
     isDraggingYardItem: () => movingYardItem !== null,
@@ -1365,20 +1482,21 @@ export function createEditor(options: EditorOptions = {}): Editor {
   };
 
   /** Where an outdoor point lands: on a nearby yard point or house corner, else the 1 ft grid, and with Shift locked to 45° from the last corner. */
-  const outdoorPoint = (event: Exclude<ToolEvent, { type: 'click' }>, from: Vec2 | null): Vec2 =>
+  const outdoorPoint = (event: Exclude<ToolEvent, { type: 'click' }>, from: Vec2 | null, drawn: readonly Vec2[] = shape?.corners ?? []): Vec2 =>
     snapOutdoorPoint(event.point, {
-      anchors: [...outdoorAnchors(activePlan().levels, activePlan().yard), ...(shape?.corners ?? [])],
+      anchors: [...outdoorAnchors(activePlan().levels, activePlan().yard), ...drawn],
       from,
       lock45: event.shift === true,
     });
 
   /** Adds the surface the shape's corners make and ends the shape. Does nothing, keeping the shape, when they enclose nothing. */
   const closeShape = () => {
-    const outline = shape && shapeOutline(shape.corners);
     const material = picked.surface;
-    if (!outline || !material) return;
+    if (!shape || !material) return;
+    const geometry = surfaceKind === 'path' ? pathGeometry(shape.corners, pathWidth) : shapeGeometry(shape.corners);
+    if (!geometry) return;
     shape = null;
-    run({ type: 'addSurface', geometry: { kind: 'shape', outline }, material });
+    run({ type: 'addSurface', geometry, material });
   };
 
   /**
@@ -1389,13 +1507,22 @@ export function createEditor(options: EditorOptions = {}): Editor {
   const surfaceEvent = (event: Exclude<ToolEvent, { type: 'click' }>) => {
     const last = shape?.corners[shape.corners.length - 1] ?? null;
     const point = outdoorPoint(event, last);
+    const path = surfaceKind === 'path';
     if (shape) {
       if (event.type === 'pointerMove') shape = { ...shape, cursor: point };
       else if (event.type === 'pointerUp') {
         const [first, ...rest] = shape.corners;
-        if (rest.length >= 2 && first && point.x === first.x && point.y === first.y) closeShape();
-        else if (point.x !== last!.x || point.y !== last!.y) shape = { corners: [...shape.corners, point], cursor: point };
+        const again = point.x === last!.x && point.y === last!.y;
+        // A path ends on its last point clicked again; a shape on its first.
+        if (path && again && rest.length >= 1) closeShape();
+        else if (!path && rest.length >= 2 && first && point.x === first.x && point.y === first.y) closeShape();
+        else if (!again) shape = { corners: [...shape.corners, point], cursor: point };
       }
+      return;
+    }
+    // A path is clicked out point by point; there is no rectangle to drag.
+    if (path) {
+      if (event.type === 'pointerUp') shape = { corners: [point], cursor: point };
       return;
     }
     switch (event.type) {
@@ -1421,6 +1548,70 @@ export function createEditor(options: EditorOptions = {}): Editor {
     }
   };
 
+  /** Adds the fence the draft's points make, open or closed, and ends the draft. Does nothing, keeping the draft, when there are too few points. */
+  const finishFence = (closed: boolean) => {
+    if (!fenceDraft || fenceDraft.points.length < (closed ? 3 : 2)) return;
+    const { points } = fenceDraft;
+    fenceDraft = null;
+    run({ type: 'addFence', points, closed, style: fenceStyle });
+  };
+
+  /**
+   * The Fence tool: each click places a point, so a fence runs around
+   * corners. Clicking the first point again closes it into a loop; clicking
+   * the last point again (a double click) or Enter ends it open. Clicking on
+   * another fence's point starts or ends on it, and both keep their styles.
+   */
+  const fenceEvent = (event: Exclude<ToolEvent, { type: 'click' }>) => {
+    const draft = fenceDraft;
+    const point = outdoorPoint(event, draft?.points.at(-1) ?? null, draft?.points ?? []);
+    if (!draft) {
+      if (event.type === 'pointerUp') fenceDraft = { points: [point], cursor: point };
+      return;
+    }
+    if (event.type === 'pointerMove') {
+      fenceDraft = { ...draft, cursor: point };
+    } else if (event.type === 'pointerUp') {
+      const first = draft.points[0]!;
+      const last = draft.points[draft.points.length - 1]!;
+      if (point.x === last.x && point.y === last.y) finishFence(false);
+      else if (point.x === first.x && point.y === first.y) {
+        if (draft.points.length >= 3) finishFence(true);
+      } else fenceDraft = { points: [...draft.points, point], cursor: point };
+    }
+  };
+
+  /** The run a click on the post at a fence point selects: the one that starts there (the last one for the last point of an open fence). */
+  const selectionAtFencePoint = (fence: Fence, index: number): Selection => ({
+    kind: 'fence',
+    id: fence.id,
+    segment: Math.min(index, fenceSegments(fence).length - 1),
+  });
+
+  /** Dragging a fence point with the Select tool: it lands on the outdoor grid or a nearby point, and takes fence points shared with it along. */
+  const moveFencePointEvent = (event: Exclude<ToolEvent, { type: 'click' }>) => {
+    if (event.type === 'pointerDown') {
+      const target = event.target;
+      if (target?.kind !== 'fencePoint' || !yardSelectable()) return;
+      const fence = activePlan().yard.fences.find((f) => f.id === target.fenceId);
+      const at = fence?.points[target.index];
+      if (!fence || !at) return;
+      movingFencePoint = { at, to: at };
+      commit({ ...state, selection: selectionAtFencePoint(fence, target.index) });
+      return;
+    }
+    if (!movingFencePoint) return;
+    const { at } = movingFencePoint;
+    const anchors = outdoorAnchors(activePlan().levels, activePlan().yard).filter((a) => a.x !== at.x || a.y !== at.y);
+    const to = snapOutdoorPoint(event.point, { anchors });
+    if (event.type === 'pointerMove') {
+      movingFencePoint = { at, to };
+      return;
+    }
+    movingFencePoint = null;
+    run({ type: 'moveFencePoint', from: at, to });
+  };
+
   const toolEvent = (event: ToolEvent) => {
     // Only the click that ends the dropping press is swallowed; the next press clears it.
     const swallowClick = dropClickPending;
@@ -1428,7 +1619,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     if (event.type === 'click') {
       if (swallowClick) return;
       if (activeTool === 'select') {
-        if (commit({ ...state, selection: selectionOf(event.target, yardSelectable()) })) notify();
+        if (commit({ ...state, selection: selectionOf(event.target, yardSelectable(), activePlan().yard) })) notify();
         return;
       }
       const target = event.target;
@@ -1493,6 +1684,9 @@ export function createEditor(options: EditorOptions = {}): Editor {
       } else if (movingYardItem || (event.type === 'pointerDown' && event.target?.kind === 'yardItem')) {
         moveYardItemEvent(event);
         notify();
+      } else if (movingFencePoint || (event.type === 'pointerDown' && event.target?.kind === 'fencePoint')) {
+        moveFencePointEvent(event);
+        notify();
       } else {
         dragSelectedWall(event);
       }
@@ -1509,6 +1703,15 @@ export function createEditor(options: EditorOptions = {}): Editor {
     }
     if (activeTool === 'surface') {
       surfaceEvent(event);
+      notify();
+      return;
+    }
+    if (activeTool === 'fence' && !query.yardShown()) {
+      fenceDraft = null;
+      return;
+    }
+    if (activeTool === 'fence') {
+      fenceEvent(event);
       notify();
       return;
     }
@@ -1645,6 +1848,46 @@ export function createEditor(options: EditorOptions = {}): Editor {
     notify();
   };
 
+  /** Typing a fence's height, or the length of its selected run. */
+  const typeFenceSize = (field: 'fenceLength' | 'fenceHeight', text: string) => {
+    const selection = state.selection;
+    if (selection?.kind !== 'fence') return;
+    const fence = activePlan().yard.fences.find((f) => f.id === selection.id);
+    const segment = fence && fenceSegments(fence)[selection.segment];
+    if (!fence || !segment) return;
+    sizeEdit = { field, text, error: null };
+    preview = null;
+    const feet = parseLength(text);
+    const current = field === 'fenceLength' ? segment.length : fence.height;
+    if (feet === null) {
+      sizeEdit.error = NOT_A_SIZE;
+    } else if (Math.abs(feet - current) > 1e-6) {
+      const next = applyCommand(
+        state,
+        field === 'fenceLength'
+          ? { type: 'setFenceSegmentLength', fenceId: fence.id, segment: selection.segment, length: feet }
+          : { type: 'setFenceHeight', fenceId: fence.id, height: feet },
+        newId,
+      );
+      if (next === state) sizeEdit.error = SIZE_DOES_NOT_FIT;
+      else preview = { project: next.project, movingWalls: [] };
+    }
+    notify();
+  };
+
+  const typePathWidth = (text: string) => {
+    const selection = state.selection;
+    if (selection?.kind !== 'surface' || !isPath(activePlan().yard, selection.id)) return;
+    sizeEdit = { field: 'pathWidth', text, error: null };
+    preview = null;
+    const feet = parseLength(text);
+    const next = feet === null ? null : applyCommand(state, { type: 'setPathWidth', surfaceId: selection.id, width: feet }, newId);
+    if (feet === null) sizeEdit.error = NOT_A_SIZE;
+    else if (next === state && !(feet >= MIN_PATH_WIDTH && feet <= MAX_PATH_WIDTH)) sizeEdit.error = SIZE_DOES_NOT_FIT;
+    else if (next && next !== state) preview = { project: next.project, movingWalls: [] };
+    notify();
+  };
+
   /** A tree's canopy width or height, or a raised bed's width or length. */
   const typeYardItemSize = (field: keyof typeof YARD_SIZE_FIELDS, text: string) => {
     const selection = state.selection;
@@ -1683,6 +1926,8 @@ export function createEditor(options: EditorOptions = {}): Editor {
 
   const typeSize = (field: SizeField, text: string) => {
     if (field === 'deckWidth' || field === 'deckLength') return typeDeckSize(field, text);
+    if (field === 'fenceLength' || field === 'fenceHeight') return typeFenceSize(field, text);
+    if (field === 'pathWidth') return typePathWidth(text);
     if (field === 'ceilingHeight') return typeCeilingHeight(text);
     if (isYardSizeField(field)) return typeYardItemSize(field, text);
     if (field === 'stairWidth') return typeStairWidth(text);
@@ -1724,6 +1969,8 @@ export function createEditor(options: EditorOptions = {}): Editor {
     if (state.selection && !query.selection()) state = { ...state, selection: null };
     drag = null;
     shape = null;
+    fenceDraft = null;
+    movingFencePoint = null;
     moving = null;
     movingOpening = null;
     movingSurface = null;
@@ -1739,9 +1986,13 @@ export function createEditor(options: EditorOptions = {}): Editor {
   /** Switches tools, dropping anything half done. Returns whether the tool changed. */
   const switchTool = (tool: ToolName): boolean => {
     if (tool === activeTool) return false;
+    // Leaving the Fence tool keeps a fence that has at least two points.
+    finishFence(false);
     activeTool = tool;
     drag = null;
     shape = null;
+    fenceDraft = null;
+    movingFencePoint = null;
     placing = null;
     moving = null;
     placingOpening = null;
@@ -1767,7 +2018,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
       const changed = switchTool('select') || next !== mode;
       mode = next;
       // Yard things can't stay selected once the Yard tab is left.
-      if (next !== 'yard' && (state.selection?.kind === 'surface' || state.selection?.kind === 'yardItem')) {
+      if (next !== 'yard' && (state.selection?.kind === 'surface' || state.selection?.kind === 'yardItem' || state.selection?.kind === 'fence')) {
         state = { ...state, selection: null };
       }
       if (changed) notify();
@@ -1782,6 +2033,18 @@ export function createEditor(options: EditorOptions = {}): Editor {
       if (!tool || !inMode(tool)) return;
       picked = { ...picked, [tool]: swatchId };
       switchTool(tool);
+      notify();
+    },
+    setSurfaceKind(kind) {
+      if (kind === surfaceKind) return;
+      surfaceKind = kind;
+      drag = null;
+      shape = null;
+      notify();
+    },
+    setPathWidth(feet) {
+      if (!(feet >= MIN_PATH_WIDTH && feet <= MAX_PATH_WIDTH) || feet === pathWidth) return;
+      pathWidth = feet;
       notify();
     },
     setJustThisWall(on) {
@@ -1805,6 +2068,18 @@ export function createEditor(options: EditorOptions = {}): Editor {
       satelliteShown = on;
       notify();
     },
+    pickFenceStyle(style) {
+      if (!inMode('fence') || !(style in FENCE_STYLES)) return;
+      const last = fenceDraft?.points.at(-1);
+      if (activeTool === 'fence' && style !== fenceStyle && last && fenceDraft!.points.length >= 2) {
+        // A change of style partway along: the fence so far ends here, and the next one starts on its end point.
+        finishFence(false);
+        fenceDraft = { points: [last], cursor: last };
+      }
+      fenceStyle = style;
+      switchTool('fence');
+      notify();
+    },
     pickItem(catalogId) {
       const isOpening = openingEntry(catalogId) !== undefined;
       if (!isOpening && !catalogEntry(catalogId)) return;
@@ -1813,6 +2088,8 @@ export function createEditor(options: EditorOptions = {}): Editor {
       activeTool = 'place';
       drag = null;
       shape = null;
+      fenceDraft = null;
+      movingFencePoint = null;
       moving = null;
       movingOpening = null;
       movingSurface = null;
@@ -1852,6 +2129,12 @@ export function createEditor(options: EditorOptions = {}): Editor {
     },
     typeSize,
     commitSize() {
+      // With no size being typed, Enter ends the fence being drawn, open.
+      if (!sizeEdit && fenceDraft) {
+        finishFence(false);
+        notify();
+        return;
+      }
       // With no size being typed, Enter closes the shape being drawn.
       if (!sizeEdit && shape) {
         closeShape();
@@ -1867,6 +2150,12 @@ export function createEditor(options: EditorOptions = {}): Editor {
       notify();
     },
     cancelSize() {
+      // With no size being typed, Escape drops the fence being drawn.
+      if (!sizeEdit && !preview && fenceDraft) {
+        fenceDraft = null;
+        notify();
+        return;
+      }
       // With no size being typed, Escape drops the shape being drawn.
       if (!sizeEdit && !preview && shape) {
         shape = null;
@@ -1911,6 +2200,8 @@ export function createEditor(options: EditorOptions = {}): Editor {
       movingOpening = null;
       movingSurface = null;
       movingDeck = null;
+      movingFencePoint = null;
+      fenceDraft = null;
       stroke = null;
       movingYardItem = null;
       sinkTarget = null;
@@ -2005,8 +2296,10 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
                 ? { type: 'deleteDeckRect', rectId: selection.rectId }
                 : selection.kind === 'surface'
                 ? { type: 'deleteSurface', surfaceId: selection.id }
-                : selection.kind === 'yardItem'
-                  ? { type: 'deleteYardItem', itemId: selection.id }
+                : selection.kind === 'fence'
+                  ? { type: 'deleteFence', fenceId: selection.id }
+                  : selection.kind === 'yardItem'
+                    ? { type: 'deleteYardItem', itemId: selection.id }
                   : { type: 'deleteItem', itemId: selection.id },
         newId,
       );
@@ -2137,7 +2430,7 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
       return withProject(editOpeningLevel(project, command.openingId, (level) => removeOpening(level, command.openingId)));
     case 'addSurface': {
       const { geometry, material } = command;
-      if (swatchSetOf(material)?.id !== 'surface' || geometry.outline.length < 3) return state;
+      if (swatchSetOf(material)?.id !== 'surface' || !validGeometry(geometry)) return state;
       const surface: Surface = { id: command.surfaceId ?? newId(), material, geometry };
       return withProject(editYard(project, (yard) => addSurface(yard, surface)));
     }
@@ -2147,12 +2440,32 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
       if (swatchSetOf(command.material)?.id !== 'surface') return state;
       return withProject(editYard(project, (yard) => setSurfaceMaterial(yard, command.surfaceId, command.material)));
     }
+    case 'setPathWidth':
+      return withProject(editYard(project, (yard) => setPathWidth(yard, command.surfaceId, command.width)));
     case 'moveSurface':
       return withProject(editYard(project, (yard) => moveSurface(yard, command.surfaceId, command.by)));
     case 'sendSurfaceToBack':
       return withProject(editYard(project, (yard) => sendSurfaceToBack(yard, command.surfaceId)));
     case 'deleteSurface':
       return withProject(editYard(project, (yard) => removeSurface(yard, command.surfaceId)));
+    case 'addFence': {
+      const { style, height = FENCE_STYLES[style]?.defaultHeight } = command;
+      if (!FENCE_STYLES[style] || height === undefined || !(height >= MIN_FENCE_HEIGHT && height <= MAX_FENCE_HEIGHT)) return state;
+      const fence: Fence = { id: command.fenceId ?? newId(), style, height, points: command.points.map(({ x, y }) => ({ x, y })), closed: command.closed };
+      return withProject(editYard(project, (yard) => addFence(yard, fence)));
+    }
+    case 'setFenceStyle': {
+      if (!FENCE_STYLES[command.style]) return state;
+      return withProject(editYard(project, (yard) => setFenceStyle(yard, command.fenceId, command.style)));
+    }
+    case 'setFenceHeight':
+      return withProject(editYard(project, (yard) => setFenceHeight(yard, command.fenceId, command.height)));
+    case 'setFenceSegmentLength':
+      return withProject(editYard(project, (yard) => setFenceSegmentLength(yard, command.fenceId, command.segment, command.length)));
+    case 'moveFencePoint':
+      return withProject(editYard(project, (yard) => moveFencePoint(yard, command.from, command.to)));
+    case 'deleteFence':
+      return withProject(editYard(project, (yard) => removeFence(yard, command.fenceId)));
     case 'brushTerrain': {
       const extent = terrainExtent(project.site);
       return withProject(
@@ -2367,7 +2680,7 @@ function resize(
 }
 
 /** What a click selects. A surface counts only where the yard can be selected, and is otherwise like the ground. */
-function selectionOf(target: HitTarget, yardSelectable: boolean): Selection | null {
+function selectionOf(target: HitTarget, yardSelectable: boolean, yard: Yard): Selection | null {
   switch (target.kind) {
     case 'wall':
       return { kind: 'wall', id: target.wallId };
@@ -2381,6 +2694,12 @@ function selectionOf(target: HitTarget, yardSelectable: boolean): Selection | nu
       return { kind: 'deck', id: target.deckId, rectId: target.rectId };
     case 'surface':
       return yardSelectable ? { kind: 'surface', id: target.surfaceId } : null;
+    case 'fence':
+      return yardSelectable ? { kind: 'fence', id: target.fenceId, segment: target.segment } : null;
+    case 'fencePoint': {
+      const fence = yardSelectable ? yard.fences.find((f) => f.id === target.fenceId) : undefined;
+      return fence ? { kind: 'fence', id: fence.id, segment: Math.min(target.index, fenceSegments(fence).length - 1) } : null;
+    }
     case 'yardItem':
       return yardSelectable ? { kind: 'yardItem', id: target.itemId } : null;
     case 'ground':
@@ -2417,6 +2736,22 @@ function selectionView(level: Level, selection: Selection, rise: number, yard: Y
       materialName: view.materialName,
       area: formatArea(view.area),
       label: view.label,
+      pathWidth: view.pathWidth === null ? null : formatLength(view.pathWidth),
+    };
+  }
+  if (selection.kind === 'fence') {
+    const fence = yard.fences.find((f) => f.id === selection.id);
+    const segment = fence && fenceSegments(fence)[selection.segment];
+    if (!fence || !segment) return null;
+    return {
+      kind: 'fence',
+      id: fence.id,
+      style: fence.style,
+      styleName: FENCE_STYLES[fence.style].name,
+      height: formatLength(fence.height),
+      closed: fence.closed,
+      length: formatLength(fenceLength(fence)),
+      segment: { index: segment.index, count: fenceSegments(fence).length, length: formatLength(segment.length) },
     };
   }
   if (selection.kind === 'deck') {

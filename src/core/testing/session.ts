@@ -13,7 +13,8 @@ import {
   type ToolEvent,
   type ToolName,
 } from '../editor';
-import type { Vec2 } from '../model';
+import type { FenceStyle, Vec2 } from '../model';
+import type { SurfaceKind } from '../yard';
 
 /** One thing the user does, in the order they do it. */
 export type SessionStep =
@@ -27,6 +28,12 @@ export type SessionStep =
   | { selectTool: ToolName }
   | { typed: string }
   | { pickSwatch: string }
+  /** Picking a fence style in the Yard tab, which switches to the Fence tool. */
+  | { pickFenceStyle: FenceStyle }
+  /** The Surface tool's shape or path option. */
+  | { surfaceKind: SurfaceKind }
+  /** The width, in feet, of the paths the Surface tool draws. */
+  | { pathWidth: number }
   | { justThisWall: boolean }
   /** The view button that switches the satellite image on or off. */
   | { satelliteShown: boolean }
@@ -73,10 +80,16 @@ function playStep(editor: Editor, step: SessionStep): void {
     openTabFor(editor, modeOfTool(step.selectTool));
     editor.selectTool(step.selectTool);
   }
+  else if ('surfaceKind' in step) editor.setSurfaceKind(step.surfaceKind);
+  else if ('pathWidth' in step) editor.setPathWidth(step.pathWidth);
   else if ('typed' in step) editor.typeValue(step.typed);
   else if ('pickSwatch' in step) {
     openTabFor(editor, modeOfSwatch(step.pickSwatch));
     editor.pickSwatch(step.pickSwatch);
+  }
+  else if ('pickFenceStyle' in step) {
+    openTabFor(editor, 'yard');
+    editor.pickFenceStyle(step.pickFenceStyle);
   }
   else if ('justThisWall' in step) editor.setJustThisWall(step.justThisWall);
   else if ('pickItem' in step) {
@@ -148,7 +161,7 @@ export function dragDeck(deckId: string, rectId: string, from: Vec2, to: Vec2): 
  * picked) and dragging out one rectangle surface.
  */
 export function drawSurface(from: Vec2, to: Vec2, material?: string): SessionStep[] {
-  return [material ? { pickSwatch: material } : { selectTool: 'surface' }, ...drag(from, to)];
+  return [material ? { pickSwatch: material } : { selectTool: 'surface' }, { surfaceKind: 'shape' }, ...drag(from, to)];
 }
 
 /**
@@ -160,9 +173,62 @@ export function drawSurface(from: Vec2, to: Vec2, material?: string): SessionSte
 export function drawShape(corners: Vec2[], { material, close = 'click' }: { material?: string; close?: 'click' | 'enter' | false } = {}): SessionStep[] {
   return [
     material ? { pickSwatch: material } : { selectTool: 'surface' },
+    { surfaceKind: 'shape' },
     ...corners.flatMap((corner) => clickGround(corner)),
     ...(close === 'click' && corners[0] ? clickGround(corners[0]) : []),
     ...(close === 'enter' ? ['enter' as const] : []),
+  ];
+}
+
+/**
+ * Opening the Yard tab, picking a fence style (or keeping the one already
+ * picked) and clicking out a fence point by point. It ends open with Enter
+ * (`end: 'enter'`, the default), or closes into a loop by clicking its first
+ * point again (`'close'`); `false` leaves it being drawn.
+ */
+export function drawFence(points: Vec2[], { style, end = 'enter' }: { style?: FenceStyle; end?: 'enter' | 'close' | false } = {}): SessionStep[] {
+  return [
+    style ? { pickFenceStyle: style } : { selectTool: 'fence' },
+    ...points.flatMap((point) => clickGround(point)),
+    ...(end === 'close' && points[0] ? clickGround(points[0]) : []),
+    ...(end === 'enter' ? ['enter' as const] : []),
+  ];
+}
+
+/** In the Yard tab, clicking a run of a fence with the Select tool. */
+export function selectFence(fenceId: string, segment = 0): SessionStep[] {
+  return [{ mode: 'yard' }, click({ kind: 'fence', fenceId, segment })];
+}
+
+/** In the Yard tab, grabbing the post at a fence point with the Select tool and dropping it with the pointer at `to`. */
+export function dragFencePoint(fenceId: string, index: number, from: Vec2, to: Vec2): SessionStep[] {
+  return [
+    { mode: 'yard' },
+    { tool: { type: 'pointerDown', point: from, target: { kind: 'fencePoint', fenceId, index } } },
+    { tool: { type: 'pointerMove', point: to } },
+    { tool: { type: 'pointerUp', point: to } },
+  ];
+}
+
+/**
+ * Opening the Yard tab, choosing the Surface tool's path option and a width
+ * and material if given (else keeping those already chosen), and clicking out
+ * a centerline. The path is finished by clicking its last point again
+ * (`finish: 'click'`, the default) or with Enter (`'enter'`); `false` leaves
+ * it open.
+ */
+export function drawPath(
+  points: Vec2[],
+  { width, material, finish = 'click' }: { width?: number; material?: string; finish?: 'click' | 'enter' | false } = {},
+): SessionStep[] {
+  const last = points[points.length - 1];
+  return [
+    material ? { pickSwatch: material } : { selectTool: 'surface' },
+    { surfaceKind: 'path' },
+    ...(width === undefined ? [] : [{ pathWidth: width }]),
+    ...points.flatMap((point) => clickGround(point)),
+    ...(finish === 'click' && last ? clickGround(last) : []),
+    ...(finish === 'enter' ? ['enter' as const] : []),
   ];
 }
 

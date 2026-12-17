@@ -17,9 +17,19 @@ export function GroundInput({ yard = false }: { yard?: boolean }) {
   const active = useEditorQuery(
     (q) =>
       yard
-        ? q.activeTool() === 'surface' || q.activeTool() === 'terrain' || q.isDraggingSurface() || q.isPlacingYardItem() || q.isDraggingYardItem()
-        : (isDrawingTool(q.activeTool()) && q.activeTool() !== 'surface' && q.activeTool() !== 'terrain' && !q.isPlacingYardItem()) ||
-          (q.isDraggingItem() && !q.isDraggingSurface() && !q.isDraggingYardItem()),
+        ? q.activeTool() === 'surface' ||
+          q.activeTool() === 'fence' ||
+          q.activeTool() === 'terrain' ||
+          q.isDraggingSurface() ||
+          q.isDraggingFence() ||
+          q.isPlacingYardItem() ||
+          q.isDraggingYardItem()
+        : (isDrawingTool(q.activeTool()) &&
+            q.activeTool() !== 'surface' &&
+            q.activeTool() !== 'fence' &&
+            q.activeTool() !== 'terrain' &&
+            !q.isPlacingYardItem()) ||
+          (q.isDraggingItem() && !q.isDraggingSurface() && !q.isDraggingFence() && !q.isDraggingYardItem()),
     [yard],
   );
   const lastPoint = useRef<Vec2 | null>(null);
@@ -48,7 +58,7 @@ export function GroundInput({ yard = false }: { yard?: boolean }) {
     const nearest = isMovingOpening() ? e.intersections[0]?.point : e.intersections.find((hit) => hit.object.userData.terrain)?.point;
     const point = fromScene(nearest ?? e.point);
     lastPoint.current = point;
-    // Shift locks a surface's edges to 45° steps.
+    // Shift locks a surface's or fence's edges to 45° steps.
     toolEvent({ type, point, ...(e.shiftKey ? { shift: true } : {}) });
   };
 
