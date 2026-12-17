@@ -102,14 +102,19 @@ import {
   addSurface,
   hasSurface,
   moveSurface,
+  outdoorAnchors,
   rectangleOutline,
   removeSurface,
   renameSurface,
   sendSurfaceToBack,
   setSurfaceMaterial,
+  shapeOutline,
+  shapePreview,
   snapOutdoor,
+  snapOutdoorPoint,
   surfacePreview,
   surfaceViews,
+  type ShapeDraft,
   type SurfaceMove,
   type SurfaceToolPreview,
   type SurfaceView,
@@ -136,9 +141,10 @@ export type ToolEvent =
    * `target` is what the press landed on; with the Select tool, a press on
    * an item or opening, or on the selected wall, starts dragging it.
    */
-  | { type: 'pointerDown'; point: Vec2; target?: HitTarget }
-  | { type: 'pointerMove'; point: Vec2 }
-  | { type: 'pointerUp'; point: Vec2 }
+  | { type: 'pointerDown'; point: Vec2; target?: HitTarget; shift?: boolean }
+  /** `shift` is whether Shift was held: drawing in the yard then locks to 45° steps. */
+  | { type: 'pointerMove'; point: Vec2; shift?: boolean }
+  | { type: 'pointerUp'; point: Vec2; shift?: boolean }
   /**
    * A click (press and release without a drag) on something in the 3D view.
    * `modifier` is whether the accent-wall key was held.
@@ -715,6 +721,8 @@ export function createEditor(options: EditorOptions = {}): Editor {
   let justThisWall = false;
   let satelliteShown = true;
   let drag: { from: Vec2; to: Vec2 } | null = null;
+  /** The shape being clicked out corner by corner with the Surface tool. Not saved, not undoable until it is closed. */
+  let shape: ShapeDraft | null = null;
   /** The surface being dragged, and how far it has been moved so far. */
   let movingSurface: SurfaceMove | null = null;
   /**
@@ -853,7 +861,11 @@ export function createEditor(options: EditorOptions = {}): Editor {
     satelliteShown: () => satelliteShown,
     roomToolPreview: () => (drag && activeTool === 'room' ? roomPreview(drag.from, drag.to) : null),
     wallToolPreview: () => (drag && activeTool === 'wall' ? wallPreview(drag.from, drag.to) : null),
-    surfaceToolPreview: () => (drag && activeTool === 'surface' ? surfacePreview(drag.from, drag.to) : null),
+    surfaceToolPreview: () => {
+      if (activeTool !== 'surface') return null;
+      if (shape) return shapePreview(shape);
+      return drag ? surfacePreview(drag.from, drag.to) : null;
+    },
     yardShown: () => query.groundShown(),
     surfaces: () => (query.yardShown() ? surfaceViews(activePlan().yard, movingSurface) : []),
     selection: () =>
@@ -1094,6 +1106,63 @@ export function createEditor(options: EditorOptions = {}): Editor {
     run({ type: 'moveSurface', surfaceId, by });
   };
 
+  /** Where an outdoor point lands: on a nearby yard point or house corner, else the 1 ft grid, and with Shift locked to 45° from the last corner. */
+  const outdoorPoint = (event: Exclude<ToolEvent, { type: 'click' }>, from: Vec2 | null): Vec2 =>
+    snapOutdoorPoint(event.point, {
+      anchors: [...outdoorAnchors(activePlan().levels, activePlan().yard), ...(shape?.corners ?? [])],
+      from,
+      lock45: event.shift === true,
+    });
+
+  /** Adds the surface the shape's corners make and ends the shape. Does nothing, keeping the shape, when they enclose nothing. */
+  const closeShape = () => {
+    const outline = shape && shapeOutline(shape.corners);
+    const material = picked.surface;
+    if (!outline || !material) return;
+    shape = null;
+    run({ type: 'addSurface', geometry: { kind: 'shape', outline }, material });
+  };
+
+  /**
+   * The Surface tool. Dragging out a rectangle makes a surface at once. A
+   * press and release in one spot places a corner instead, and the next
+   * clicks place more, until the first corner is clicked again (or Enter).
+   */
+  const surfaceEvent = (event: Exclude<ToolEvent, { type: 'click' }>) => {
+    const last = shape?.corners[shape.corners.length - 1] ?? null;
+    const point = outdoorPoint(event, last);
+    if (shape) {
+      if (event.type === 'pointerMove') shape = { ...shape, cursor: point };
+      else if (event.type === 'pointerUp') {
+        const [first, ...rest] = shape.corners;
+        if (rest.length >= 2 && first && point.x === first.x && point.y === first.y) closeShape();
+        else if (point.x !== last!.x || point.y !== last!.y) shape = { corners: [...shape.corners, point], cursor: point };
+      }
+      return;
+    }
+    switch (event.type) {
+      case 'pointerDown':
+        drag = { from: point, to: point };
+        break;
+      case 'pointerMove':
+        if (drag && (drag.to.x !== point.x || drag.to.y !== point.y)) drag = { ...drag, to: point };
+        break;
+      case 'pointerUp': {
+        if (!drag) return;
+        const { from } = drag;
+        drag = null;
+        if (from.x === point.x && from.y === point.y) {
+          shape = { corners: [point], cursor: point };
+          return;
+        }
+        const outline = rectangleOutline(from, point);
+        const material = picked.surface;
+        if (outline && material) run({ type: 'addSurface', geometry: { kind: 'shape', outline }, material });
+        break;
+      }
+    }
+  };
+
   const toolEvent = (event: ToolEvent) => {
     // Only the click that ends the dropping press is swallowed; the next press clears it.
     const swallowClick = dropClickPending;
@@ -1165,13 +1234,19 @@ export function createEditor(options: EditorOptions = {}): Editor {
       }
       return;
     }
-    if (activeTool === 'surface' && !query.yardShown()) return;
+    if (activeTool === 'surface' && !query.yardShown()) {
+      shape = null;
+      return;
+    }
+    if (activeTool === 'surface') {
+      surfaceEvent(event);
+      notify();
+      return;
+    }
     const point =
       activeTool === 'wall'
         ? snapWallPoint(query.currentLevel(), drag?.from ?? null, event.point)
-        : activeTool === 'surface'
-          ? snapOutdoor(event.point)
-          : snapToGrid(event.point);
+        : snapToGrid(event.point);
     switch (event.type) {
       case 'pointerDown':
         drag = { from: point, to: point };
@@ -1186,13 +1261,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
         const { from } = drag;
         drag = null;
         const levelId = query.currentLevel().id;
-        if (activeTool === 'surface') {
-          const outline = rectangleOutline(from, point);
-          const material = picked.surface;
-          if (outline && material) run({ type: 'addSurface', geometry: { kind: 'shape', outline }, material });
-        } else {
-          run(activeTool === 'room' ? { type: 'addRoom', levelId, from, to: point } : { type: 'addWall', levelId, from, to: point });
-        }
+        run(activeTool === 'room' ? { type: 'addRoom', levelId, from, to: point } : { type: 'addWall', levelId, from, to: point });
         break;
       }
     }
@@ -1314,6 +1383,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     // Drop a selection that the undo or redo took away.
     if (state.selection && !query.selection()) state = { ...state, selection: null };
     drag = null;
+    shape = null;
     moving = null;
     movingOpening = null;
     movingSurface = null;
@@ -1328,6 +1398,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     if (tool === activeTool) return false;
     activeTool = tool;
     drag = null;
+    shape = null;
     placing = null;
     moving = null;
     placingOpening = null;
@@ -1382,6 +1453,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
       if (catalogId === STAIRS_ID && !query.canPlaceStairs()) return;
       activeTool = 'place';
       drag = null;
+      shape = null;
       moving = null;
       movingOpening = null;
       movingSurface = null;
@@ -1412,6 +1484,12 @@ export function createEditor(options: EditorOptions = {}): Editor {
     },
     typeSize,
     commitSize() {
+      // With no size being typed, Enter closes the shape being drawn.
+      if (!sizeEdit && shape) {
+        closeShape();
+        notify();
+        return;
+      }
       if (!sizeEdit) return;
       if (!preview) return; // Leave the message up until the text is fixed.
       const project = preview.project;
@@ -1421,6 +1499,12 @@ export function createEditor(options: EditorOptions = {}): Editor {
       notify();
     },
     cancelSize() {
+      // With no size being typed, Escape drops the shape being drawn.
+      if (!sizeEdit && !preview && shape) {
+        shape = null;
+        notify();
+        return;
+      }
       if (!sizeEdit && !preview) return;
       sizeEdit = null;
       preview = null;
@@ -1466,6 +1550,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
       past = [];
       future = [];
       drag = null;
+      shape = null;
       satelliteShown = true;
       notify();
     },

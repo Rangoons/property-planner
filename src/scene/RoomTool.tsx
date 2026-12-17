@@ -46,7 +46,8 @@ export function GroundInput({ yard = false }: { yard?: boolean }) {
     const nearest = isMovingOpening() ? e.intersections[0]?.point : undefined;
     const point = fromScene(nearest ?? e.point);
     lastPoint.current = point;
-    toolEvent({ type, point });
+    // Shift locks a surface's edges to 45° steps.
+    toolEvent({ type, point, ...(e.shiftKey ? { shift: true } : {}) });
   };
 
   return (
