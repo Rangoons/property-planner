@@ -359,7 +359,50 @@ export const BACKSPLASHES: SwatchSet = {
   ],
 };
 
-export const SWATCH_SETS: readonly SwatchSet[] = [PAINT, FLOORS, SIDING, COUNTERTOPS, CABINET_COLORS, BACKSPLASHES];
+const surface = (slug: string, name: string, color: string, roughness: number): Swatch => ({
+  id: `surface.${slug}`,
+  name,
+  color,
+  roughness,
+});
+
+/** Yard surface materials. Plain colors for now; textures can be added to the swatches later. */
+export const SURFACES: SwatchSet = {
+  id: 'surface',
+  name: 'Surfaces',
+  groups: [
+    {
+      name: 'Drives and paths',
+      swatches: [
+        surface('gravel', 'Gravel', '#a39d92', 0.95),
+        surface('crushed-stone', 'Crushed stone', '#8b8f91', 0.95),
+        surface('asphalt', 'Asphalt', '#45474a', 0.9),
+        surface('concrete', 'Concrete', '#b9b8b2', 0.85),
+      ],
+    },
+    {
+      name: 'Patios',
+      swatches: [
+        surface('pavers', 'Pavers', '#b0735a', 0.85),
+        surface('flagstone', 'Flagstone', '#8d8478', 0.9),
+      ],
+    },
+    {
+      name: 'Planting',
+      swatches: [
+        surface('mulch', 'Mulch', '#5b3d2a', 1),
+        surface('garden-soil', 'Garden soil', '#4a3524', 1),
+        surface('lawn', 'Lawn', '#5f8f3e', 1),
+        surface('wildflower-meadow', 'Wildflower meadow', '#8aa04a', 1),
+      ],
+    },
+  ],
+};
+
+export const SWATCH_SETS: readonly SwatchSet[] = [PAINT, FLOORS, SIDING, COUNTERTOPS, CABINET_COLORS, BACKSPLASHES, SURFACES];
+
+/** The material the Surface tool starts out with. */
+export const DEFAULT_SURFACE: SwatchId = 'surface.gravel';
 
 /** Backsplash on a wall face that was never given one: white subway tile. */
 export const DEFAULT_BACKSPLASH: SwatchId = 'backsplash.subway-white';

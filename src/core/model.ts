@@ -4,7 +4,7 @@ export type Id = string;
 export type Vec2 = { x: number; y: number };
 export type SwatchId = string;
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export interface Project {
   schemaVersion: number;
@@ -35,7 +35,36 @@ export interface Plan {
   levels: Level[];
   /** The level at ground height; levels below it are underground. */
   groundLevelId: Id;
+  /** Everything outside the buildings. It belongs to the plan, not to a level (ADR-0001). */
+  yard: Yard;
 }
+
+/**
+ * The plan's yard. Everything in it stores only 2D plan positions, never a
+ * height: heights come from the terrain (ADR-0001). Later tickets add
+ * fences, outdoor items and terrain here.
+ */
+export interface Yard {
+  /** In drawing order: the first is at the back and the last is on top. */
+  surfaces: Surface[];
+}
+
+/** A piece of ground covered with one material. */
+export interface Surface {
+  id: Id;
+  /** A swatch of the `surface` set, e.g. `surface.gravel`. */
+  material: SwatchId;
+  /** Optional; the label shows the material when there is none. */
+  name?: string;
+  geometry: SurfaceGeometry;
+}
+
+/**
+ * How a surface is drawn. A `shape` is a polygon of outline points,
+ * counterclockwise; a rectangle is a four point shape. Paths (a centerline
+ * with a width) arrive as another kind, reporting the outline they cover.
+ */
+export type SurfaceGeometry = { kind: 'shape'; outline: Vec2[] };
 
 export interface Level {
   id: Id;

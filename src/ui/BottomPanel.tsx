@@ -1,8 +1,8 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import { catalogCategory, catalogEntry, openingCatalog, type CatalogCategory, type OpeningEntry } from '../core/catalog';
-import { MODES, STAIRS_NEED_LEVEL_ABOVE, type ToolName } from '../core/editor';
+import { MODES, STAIRS_NEED_LEVEL_ABOVE, type Mode, type ToolName } from '../core/editor';
 import { STAIRS_ID } from '../core/stairs';
-import { BACKSPLASHES, FLOORS, PAINT, SIDING, type SwatchSet } from '../core/swatches';
+import { BACKSPLASHES, FLOORS, PAINT, SIDING, SURFACES, type SwatchSet } from '../core/swatches';
 import { pickItem, selectTool, setMode, useEditorQuery } from '../store';
 import { ItemThumbnail } from './ItemThumbnail';
 import { OpeningThumbnail } from './OpeningThumbnail';
@@ -60,6 +60,21 @@ const BUILD_TOOLS: { tool: ToolName; label: string; icon: ReactNode }[] = [
   },
 ];
 
+const MODE_NAMES: Record<Mode, string> = { build: 'Build', decorate: 'Decorate', yard: 'Yard' };
+
+/** The Yard tab's tools. */
+const YARD_TOOLS: { tool: ToolName; label: string; icon: ReactNode }[] = [
+  {
+    tool: 'surface',
+    label: 'Surface',
+    icon: (
+      <svg viewBox="0 0 48 48" aria-hidden="true">
+        <rect x="6" y="12" width="36" height="24" rx="1" fill="#a39d92" stroke="#55606a" strokeWidth="3" />
+      </svg>
+    ),
+  },
+];
+
 export function BottomPanel() {
   const [category, setCategory] = useState<DecorateCategory>('paint');
   const mode = useEditorQuery((q) => q.mode());
@@ -82,7 +97,7 @@ export function BottomPanel() {
             className={mode === m ? 'active' : ''}
             onClick={() => setMode(m)}
           >
-            {m === 'build' ? 'Build' : 'Decorate'}
+            {MODE_NAMES[m]}
           </button>
         ))}
       </nav>
@@ -149,6 +164,24 @@ export function BottomPanel() {
               ))}
             </Fragment>
           ))}
+        {mode === 'yard' && (
+          <>
+            {YARD_TOOLS.map(({ tool, label, icon }) => (
+              <button
+                key={tool}
+                type="button"
+                className={`catalog-item${activeTool === tool ? ' active' : ''}`}
+                aria-pressed={activeTool === tool}
+                title="Drag a rectangle on the ground"
+                onClick={() => selectTool(activeTool === tool ? 'select' : tool)}
+              >
+                {icon}
+                <span>{label}</span>
+              </button>
+            ))}
+            <SwatchPicker set={SURFACES} />
+          </>
+        )}
         {mode === 'decorate' && (
           <>
             <nav className="catalog-categories" aria-label="Decorate">

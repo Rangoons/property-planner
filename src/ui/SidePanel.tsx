@@ -10,7 +10,7 @@ import {
   type CabinetLook,
   type CabinetLookChoice,
 } from '../core/cabinetLooks';
-import { CABINET_COLORS, COUNTERTOPS } from '../core/swatches';
+import { CABINET_COLORS, COUNTERTOPS, SURFACES } from '../core/swatches';
 import { formatLength } from '../core/units';
 import { cancelSize, shortcutBlocked, commitSize, dispatch, rotate, selectTool, typeSize, useEditorQuery } from '../store';
 
@@ -104,6 +104,8 @@ export function SidePanel() {
         </>
       ) : selection.kind === 'opening' ? (
         <OpeningFields key={selection.id} opening={selection} />
+      ) : selection.kind === 'surface' ? (
+        <SurfaceFields key={selection.id} surface={selection} />
       ) : (
         <>
           <h2>Wall</h2>
@@ -365,6 +367,58 @@ function OpeningFields({ opening }: { opening: Extract<SelectionView, { kind: 'o
         </button>
       )}
       <p className="side-panel-hint">Drag it along the wall to move it.</p>
+    </>
+  );
+}
+
+/** A yard surface: its optional name, material, area, and where it lies in the stack. */
+function SurfaceFields({ surface }: { surface: Extract<SelectionView, { kind: 'surface' }> }) {
+  const [draft, setDraft] = useState(surface.name);
+  useEffect(() => setDraft(surface.name), [surface.name]);
+  const save = () => {
+    if (draft.trim() !== surface.name) dispatch({ type: 'renameSurface', surfaceId: surface.id, name: draft });
+  };
+  return (
+    <>
+      <h2>{surface.materialName}</h2>
+      <input
+        className="side-panel-name"
+        aria-label="Surface name"
+        placeholder="Name (optional)"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+          if (e.key === 'Escape') {
+            setDraft(surface.name);
+            requestAnimationFrame(() => (e.target as HTMLInputElement).blur());
+          }
+        }}
+      />
+      <p className="side-panel-size">{surface.area}</p>
+      <section className="side-panel-swatches" aria-label="Material">
+        <span>Material</span>
+        <div className="side-panel-swatch-grid">
+          {SURFACES.groups.flatMap((g) => g.swatches).map((swatch) => (
+            <button
+              key={swatch.id}
+              type="button"
+              className={`swatch${surface.material === swatch.id ? ' active' : ''}`}
+              aria-pressed={surface.material === swatch.id}
+              title={swatch.name}
+              onClick={() => dispatch({ type: 'setSurfaceMaterial', surfaceId: surface.id, material: swatch.id })}
+            >
+              <span className="swatch-chip" style={{ backgroundColor: swatch.color }} />
+              <span className="swatch-name">{swatch.name}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+      <button type="button" onClick={() => dispatch({ type: 'sendSurfaceToBack', surfaceId: surface.id })}>
+        Send to back
+      </button>
+      <p className="side-panel-hint">Drag it to move it. The newest surface shows on top where they overlap.</p>
     </>
   );
 }

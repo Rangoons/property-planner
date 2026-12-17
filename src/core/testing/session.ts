@@ -3,6 +3,7 @@ import {
   type Command,
   type Editor,
   modeOfItem,
+  modeOfSwatch,
   modeOfTool,
   type HitTarget,
   type Mode,
@@ -64,7 +65,7 @@ function playStep(editor: Editor, step: SessionStep): void {
   }
   else if ('typed' in step) editor.typeValue(step.typed);
   else if ('pickSwatch' in step) {
-    openTabFor(editor, 'decorate');
+    openTabFor(editor, modeOfSwatch(step.pickSwatch));
     editor.pickSwatch(step.pickSwatch);
   }
   else if ('justThisWall' in step) editor.setJustThisWall(step.justThisWall);
@@ -100,6 +101,29 @@ export function drawRoom(from: Vec2, to: Vec2): SessionStep[] {
 /** Picking the Wall tool and dragging out one wall. */
 export function drawWall(from: Vec2, to: Vec2): SessionStep[] {
   return [{ selectTool: 'wall' }, ...drag(from, to)];
+}
+
+/**
+ * Opening the Yard tab, picking a material (or keeping the one already
+ * picked) and dragging out one rectangle surface.
+ */
+export function drawSurface(from: Vec2, to: Vec2, material?: string): SessionStep[] {
+  return [material ? { pickSwatch: material } : { selectTool: 'surface' }, ...drag(from, to)];
+}
+
+/** In the Yard tab, clicking a surface with the Select tool. */
+export function selectSurface(surfaceId: string): SessionStep[] {
+  return [{ mode: 'yard' }, click({ kind: 'surface', surfaceId })];
+}
+
+/** In the Yard tab, grabbing a surface at `from` with the Select tool and dropping it with the pointer at `to`. */
+export function dragSurface(surfaceId: string, from: Vec2, to: Vec2): SessionStep[] {
+  return [
+    { mode: 'yard' },
+    { tool: { type: 'pointerDown', point: from, target: { kind: 'surface', surfaceId } } },
+    { tool: { type: 'pointerMove', point: to } },
+    { tool: { type: 'pointerUp', point: to } },
+  ];
 }
 
 /** Picking a catalog item and dragging it in to drop at `at`. */

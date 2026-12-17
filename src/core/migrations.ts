@@ -3,6 +3,7 @@
 // it was written with; loading one runs the migrations from that version up
 // to the current one, in order.
 import { SCHEMA_VERSION, type Project } from './model';
+import { emptyYard } from './yard';
 
 /** Project data as stored, before it is known to fit the current schema. */
 export type StoredProject = Record<string, unknown>;
@@ -24,7 +25,13 @@ export interface Migrations {
 /** The app's migrations. Add one here, and bump SCHEMA_VERSION, whenever the model changes shape. */
 export const MIGRATIONS: Migrations = {
   currentVersion: SCHEMA_VERSION,
-  steps: {},
+  steps: {
+    // Version 2 added the yard, which belongs to the plan: every plan gets an empty one.
+    1: (project) => ({
+      ...project,
+      plans: Array.isArray(project.plans) ? project.plans.map((plan) => ({ ...plan, yard: emptyYard() })) : project.plans,
+    }),
+  },
 };
 
 /** A project that can't be opened, with a message for the user. */
@@ -81,7 +88,7 @@ type Plan = { id: string; levels: { id: string }[]; groundLevelId: string };
 
 function isPlan(plan: unknown): boolean {
   if (!isRecord(plan) || !isId(plan.id) || typeof plan.name !== 'string' || !isId(plan.groundLevelId)) return false;
-  if (!isArrayOf(plan.levels, isLevel)) return false;
+  if (!isArrayOf(plan.levels, isLevel) || !isYard(plan.yard)) return false;
   return (plan.levels as { id: string }[]).some((level) => level.id === plan.groundLevelId);
 }
 
@@ -97,4 +104,15 @@ function isLevel(level: unknown): boolean {
   if (!isArrayOf(level.walls, isWall)) return false;
   const isRoom = (r: unknown) => isRecord(r) && isId(r.id) && typeof r.name === 'string' && isArrayOf(r.wallIds, isId);
   return isArrayOf(level.rooms, isRoom) && Array.isArray(level.openings) && Array.isArray(level.items);
+}
+
+function isYard(yard: unknown): boolean {
+  if (!isRecord(yard)) return false;
+  const isSurface = (s: unknown) => {
+    if (!isRecord(s) || !isId(s.id) || typeof s.material !== 'string') return false;
+    if (s.name !== undefined && typeof s.name !== 'string') return false;
+    const geometry = s.geometry;
+    return isRecord(geometry) && geometry.kind === 'shape' && isArrayOf(geometry.outline, isVec2) && (geometry.outline as unknown[]).length >= 3;
+  };
+  return isArrayOf(yard.surfaces, isSurface);
 }

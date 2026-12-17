@@ -9,10 +9,18 @@ const GROUND_SIZE = 4000;
 
 /**
  * An invisible ground plane that turns pointer input into tool events,
- * while a tool is drawing or placing, or an item is being dragged.
+ * while a tool is drawing or placing, or an item is being dragged. The house
+ * tools read it at the current level's floor; the yard tools (`yard`) at the
+ * ground, since the yard belongs to the plan rather than to a level.
  */
-export function GroundInput() {
-  const active = useEditorQuery((q) => isDrawingTool(q.activeTool()) || q.isDraggingItem());
+export function GroundInput({ yard = false }: { yard?: boolean }) {
+  const active = useEditorQuery(
+    (q) =>
+      yard
+        ? q.activeTool() === 'surface' || q.isDraggingSurface()
+        : (isDrawingTool(q.activeTool()) && q.activeTool() !== 'surface') || (q.isDraggingItem() && !q.isDraggingSurface()),
+    [yard],
+  );
   const lastPoint = useRef<Vec2 | null>(null);
 
   // An item drag released off the plan (over a panel, say) still ends where the item last was.

@@ -3,6 +3,7 @@ import { Canvas } from '@react-three/fiber';
 import { NeutralToneMapping, PCFShadowMap, SRGBColorSpace } from 'three';
 import { CameraRig } from './CameraRig';
 import { Ground } from './Ground';
+import { Yard } from './Yard';
 import { ItemPreview } from './Items';
 import { Levels, OnCurrentLevel } from './Levels';
 import { Lighting } from './Lighting';
@@ -37,6 +38,7 @@ export function Scene() {
           fadeStrength={1.5}
         />
       </OnCurrentLevel>
+      <Yard />
       <Levels />
       <OnCurrentLevel>
         <ItemPreview />
@@ -45,6 +47,7 @@ export function Scene() {
         <WallToolPreview />
         <GroundInput />
       </OnCurrentLevel>
+      <GroundInput yard />
       <CameraRig />
     </Canvas>
   );
