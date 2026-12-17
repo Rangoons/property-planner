@@ -23,12 +23,14 @@ export function GroundInput({ yard = false }: { yard?: boolean }) {
           q.isDraggingSurface() ||
           q.isDraggingFence() ||
           q.isPlacingYardItem() ||
+          q.isPlacingFenceOpening() ||
           q.isDraggingYardItem()
         : (isDrawingTool(q.activeTool()) &&
             q.activeTool() !== 'surface' &&
             q.activeTool() !== 'fence' &&
             q.activeTool() !== 'terrain' &&
-            !q.isPlacingYardItem()) ||
+            !q.isPlacingYardItem() &&
+            !q.isPlacingFenceOpening()) ||
           (q.isDraggingItem() && !q.isDraggingSurface() && !q.isDraggingFence() && !q.isDraggingYardItem()),
     [yard],
   );

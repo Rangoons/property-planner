@@ -156,7 +156,11 @@ function isYard(yard: unknown): boolean {
   };
   const isFence = (f: unknown) =>
     isRecord(f) && isId(f.id) && (f.style === 'board' || f.style === 'stone') && isNumber(f.height) && typeof f.closed === 'boolean' &&
-    isArrayOf(f.points, isVec2) && (f.points as unknown[]).length >= (f.closed ? 3 : 2);
+    isArrayOf(f.points, isVec2) && (f.points as unknown[]).length >= (f.closed ? 3 : 2) &&
+    (f.openings === undefined || isArrayOf(f.openings, isFenceOpening));
+  const isFenceOpening = (o: unknown) =>
+    isRecord(o) && isId(o.id) && (o.style === 'gate.single' || o.style === 'gate.double' || o.style === 'gap.stone') &&
+    isNumber(o.offset) && isNumber(o.width) && o.width > 0;
   const isItem = (i: unknown) =>
     isRecord(i) && isId(i.id) && isId(i.catalogId) && isVec2(i.position) && isNumber(i.rotationDeg) && isRecord(i.options);
   const isTerrain = (t: unknown) =>
