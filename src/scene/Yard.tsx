@@ -2,7 +2,7 @@ import { Html } from '@react-three/drei';
 import type { ThreeEvent } from '@react-three/fiber';
 import { useMemo } from 'react';
 import { BufferGeometry, DoubleSide, Float32BufferAttribute, Plane, Shape, Vector2, Vector3 } from 'three';
-import { inExtentFrame, type TerrainExtent } from '../core/terrain';
+import { inExtentFrame, type BrushKind, type TerrainExtent } from '../core/terrain';
 import type { TerrainMesh } from '../core/editor';
 import type { SurfaceToolPreview as SurfaceToolPreviewData, SurfaceView } from '../core/yard';
 import { swatchById } from '../core/swatches';
@@ -79,6 +79,9 @@ function terrainGeometry(mesh: TerrainMesh, image: TerrainExtent | null): Buffer
   return geometry;
 }
 
+/** The color of each brush's cursor ring. */
+const BRUSH_COLORS: Record<BrushKind, string> = { raise: '#3d8bfd', lower: '#e07a2f', smooth: '#8b5cf6', flatten: '#2fa36b' };
+
 /** A ring on the ground showing where the brush would land and how far it reaches. */
 function BrushCursor() {
   const cursor = useEditorQuery((q) => q.brushCursor());
@@ -90,7 +93,7 @@ function BrushCursor() {
   return (
     <mesh position={toScene(cursor.center, height + 0.15)} rotation={[-Math.PI / 2, 0, 0]} renderOrder={2}>
       <ringGeometry args={[Math.max(cursor.radius - 0.3, 0), cursor.radius, 48]} />
-      <meshBasicMaterial color={cursor.brush === 'raise' ? '#3d8bfd' : '#e07a2f'} transparent opacity={0.8} depthWrite={false} />
+      <meshBasicMaterial color={BRUSH_COLORS[cursor.brush]} transparent opacity={0.8} depthWrite={false} />
     </mesh>
   );
 }

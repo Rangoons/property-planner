@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createEditor, type Queries } from './editor';
+import { BRUSH_KINDS, createEditor, type Queries } from './editor';
 import { exportProjectFile, importProjectFile, readProjectFile, type ImageCodec } from './projectFile';
 import { migrateProject } from './migrations';
 import { createMemoryStorage } from './storage';
@@ -139,6 +139,220 @@ describe('the lower brush', () => {
     expect(query.groundHeight(p(40, 40))).toBe(0);
     expect(query.groundHeight(p(44, 40))).toBe(0);
     expect(Object.keys(query.activePlan().yard.terrain.heights)).toEqual([]);
+  });
+});
+
+/** The ground height at every 4 ft point in a square of the plan, row by row. */
+function sampleGrid(query: Queries, from: number, to: number) {
+  const rows: number[][] = [];
+  for (let y = from; y <= to; y += 4) {
+    const row: number[] = [];
+    for (let x = from; x <= to; x += 4) row.push(query.groundHeight(p(x, y)));
+    rows.push(row);
+  }
+  return rows;
+}
+
+/** The largest step in height between neighbouring points of a grid. */
+function steepestStep(rows: number[][]) {
+  let steepest = 0;
+  rows.forEach((row, r) =>
+    row.forEach((h, c) => {
+      steepest = Math.max(steepest, Math.abs(h - (row[c + 1] ?? h)), Math.abs(h - (rows[r + 1]?.[c] ?? h)));
+    }),
+  );
+  return steepest;
+}
+
+const total = (rows: number[][]) => rows.flat().reduce((sum, h) => sum + h, 0);
+
+describe('the smooth brush', () => {
+  const bump = times(16, brushTerrain('raise', 20, [p(40, 40)]));
+
+  it('is one of the brushes, after raise and lower', () => {
+    expect(BRUSH_KINDS).toEqual(['raise', 'lower', 'smooth', 'flatten']);
+    expect(playSession([{ terrainBrush: 'smooth' }]).terrainBrush()).toBe('smooth');
+  });
+
+  it('softens a bump: neighbouring heights end up closer together', () => {
+    const before = playSession(bump);
+    const after = playSession([...bump, ...brushTerrain('smooth', 40, [p(40, 40)])]);
+
+    expect(after.groundHeight(p(40, 40))).toBeLessThan(before.groundHeight(p(40, 40)));
+    expect(steepestStep(sampleGrid(after, 0, 80))).toBeLessThan(steepestStep(sampleGrid(before, 0, 80)) * 0.85);
+  });
+
+  it('keeps flattening a bump the more it is smoothed', () => {
+    const once = playSession([...bump, ...brushTerrain('smooth', 40, [p(40, 40)])]);
+    const lots = playSession([...bump, ...times(10, brushTerrain('smooth', 40, [p(40, 40)]))]);
+
+    expect(lots.groundHeight(p(40, 40))).toBeLessThan(once.groundHeight(p(40, 40)));
+    expect(steepestStep(sampleGrid(lots, 0, 80))).toBeLessThan(steepestStep(sampleGrid(once, 0, 80)));
+  });
+
+  it('does not move the average height much: the bump spreads out rather than away', () => {
+    const before = total(sampleGrid(playSession(bump), -20, 100));
+    const after = total(sampleGrid(playSession([...bump, ...times(3, brushTerrain('smooth', 40, [p(40, 40)]))]), -20, 100));
+
+    expect(before).toBeGreaterThan(0);
+    expect(Math.abs(after - before) / before).toBeLessThan(0.15);
+  });
+
+  it('smooths a pit as it does a bump', () => {
+    const pit = times(16, brushTerrain('lower', 20, [p(40, 40)]));
+    const before = playSession(pit);
+    const after = playSession([...pit, ...brushTerrain('smooth', 40, [p(40, 40)])]);
+
+    expect(after.groundHeight(p(40, 40))).toBeGreaterThan(before.groundHeight(p(40, 40)));
+  });
+
+  it('leaves flat ground alone, and makes no undo step doing it', () => {
+    const query = playSession(brushTerrain('smooth', 40, [p(40, 40)]));
+
+    expect(query.activePlan().yard.terrain.heights).toEqual({});
+    expect(query.canUndo()).toBe(false);
+  });
+
+  it('leaves the ground outside the brush alone', () => {
+    const before = playSession(bump);
+    const after = playSession([...bump, ...brushTerrain('smooth', 12, [p(40, 40)])]);
+
+    // The bump reaches 10 ft from its center; a 12 ft brush reaches 6.
+    expect(after.groundHeight(p(48, 40))).toBe(before.groundHeight(p(48, 40)));
+    expect(after.groundHeight(p(40, 48))).toBe(before.groundHeight(p(40, 48)));
+    expect(after.groundHeight(p(40, 40))).not.toBe(before.groundHeight(p(40, 40)));
+  });
+
+  it('reaches as far as the size says', () => {
+    const before = playSession(bump);
+    const small = playSession([...bump, ...brushTerrain('smooth', 12, [p(40, 40)])]);
+    const large = playSession([...bump, ...brushTerrain('smooth', 60, [p(40, 40)])]);
+
+    expect(small.groundHeight(p(48, 40))).toBe(before.groundHeight(p(48, 40)));
+    expect(large.groundHeight(p(48, 40))).not.toBe(before.groundHeight(p(48, 40)));
+  });
+
+  it('is one undo step, however long the stroke', () => {
+    const query = playSession([...bump, ...brushTerrain('smooth', 40, [p(20, 40), p(40, 40), p(60, 40)]), 'undo']);
+
+    expect(query.groundHeight(p(40, 40))).toBe(playSession(bump).groundHeight(p(40, 40)));
+  });
+
+  it('shows the ground softening as the pointer drags, and is an undo step only on release', () => {
+    const editor = createEditor({ newId: sequentialIds() });
+    play(editor, bump);
+    const peak = editor.query.groundHeight(p(40, 40));
+    play(editor, [{ terrainBrush: 'smooth' }, { brushSize: 40 }, { tool: { type: 'pointerDown', point: p(20, 40) } }, { tool: { type: 'pointerMove', point: p(40, 40) } }]);
+
+    expect(editor.query.groundHeight(p(40, 40))).toBeLessThan(peak);
+    const stepsBefore = editor.query.project().plans[0]!.yard.terrain;
+    expect(stepsBefore.heights['10,10']).toBe(peak);
+    play(editor, [{ tool: { type: 'pointerUp', point: p(40, 40) } }, 'undo']);
+    expect(editor.query.groundHeight(p(40, 40))).toBe(peak);
+  });
+});
+
+describe('the flatten brush', () => {
+  // A hill, 20 ft across at its foot, built up over many strokes.
+  const hill = times(16, brushTerrain('raise', 40, [p(40, 40)]));
+  const slope = [p(40, 40), p(50, 40), p(60, 40), p(70, 40)];
+
+  it('brings a slope to the height where the stroke started', () => {
+    const before = playSession(hill);
+    const start = before.groundHeight(p(40, 40));
+    expect(before.groundHeight(p(60, 40))).toBeLessThan(start - 1);
+
+    const after = playSession([...hill, ...brushTerrain('flatten', 20, slope)]);
+
+    for (const x of [40, 50, 60, 70]) expect(after.groundHeight(p(x, 40))).toBeCloseTo(start, 0);
+    expect(Math.abs(after.groundHeight(p(60, 40)) - start)).toBeLessThan(0.1);
+  });
+
+  it('digs a hill down to a stroke that started on low ground', () => {
+    const peak = playSession(hill).groundHeight(p(40, 40));
+    expect(peak).toBeGreaterThan(2);
+
+    const after = playSession([...hill, ...brushTerrain('flatten', 20, [p(90, 40), p(65, 40), p(40, 40), p(15, 40)])]);
+
+    expect(after.groundHeight(p(90, 40))).toBe(0);
+    expect(Math.abs(after.groundHeight(p(40, 40)))).toBeLessThan(0.1);
+  });
+
+  it('fills a hollow up to where the stroke started', () => {
+    const hollow = times(16, brushTerrain('lower', 20, [p(40, 40)]));
+    const after = playSession([...hollow, ...brushTerrain('flatten', 20, [p(70, 40), p(55, 40), p(40, 40)])]);
+
+    expect(Math.abs(after.groundHeight(p(40, 40)))).toBeLessThan(0.1);
+  });
+
+  it('takes the height from where the stroke began, not where it passes', () => {
+    const fromTop = playSession([...hill, ...brushTerrain('flatten', 20, [p(40, 40), p(70, 40)])]);
+    const fromFoot = playSession([...hill, ...brushTerrain('flatten', 20, [p(70, 40), p(40, 40)])]);
+
+    expect(fromTop.groundHeight(p(55, 40))).toBeGreaterThan(2);
+    expect(fromFoot.groundHeight(p(55, 40))).toBeLessThan(0.5);
+  });
+
+  it('makes a level patch wide enough for the size, and leaves the ground outside the brush alone', () => {
+    const before = playSession(hill);
+    const after = playSession([...hill, ...brushTerrain('flatten', 20, slope)]);
+
+    const start = before.groundHeight(p(40, 40));
+    // The path comes out level, and the ground beside it is drawn toward it, less the further out it is.
+    expect(after.groundHeight(p(60, 40))).toBeCloseTo(start, 0);
+    expect(Math.abs(after.groundHeight(p(60, 44)) - start)).toBeLessThan(Math.abs(before.groundHeight(p(60, 44)) - start));
+    // The brush reaches 10 ft either side of the path; the hill's far side is out of it.
+    expect(after.groundHeight(p(40, 70))).toBe(before.groundHeight(p(40, 70)));
+    expect(after.groundHeight(p(40, 20))).toBe(before.groundHeight(p(40, 20)));
+  });
+
+  it('uses the brush size', () => {
+    const narrow = playSession([...hill, ...brushTerrain('flatten', 8, slope)]);
+    const wide = playSession([...hill, ...brushTerrain('flatten', 40, slope)]);
+    const start = playSession(hill).groundHeight(p(40, 40));
+
+    expect(Math.abs(narrow.groundHeight(p(60, 50)) - start)).toBeGreaterThan(1);
+    expect(Math.abs(wide.groundHeight(p(60, 50)) - start)).toBeLessThan(1);
+  });
+
+  it('is one undo step', () => {
+    const query = playSession([...hill, ...brushTerrain('flatten', 20, slope), 'undo']);
+
+    expect(query.groundHeight(p(60, 40))).toBe(playSession(hill).groundHeight(p(60, 40)));
+  });
+
+  it('does the same however many moves the pointer takes', () => {
+    const quick = playSession([...hill, ...brushTerrain('flatten', 20, [p(40, 40), p(70, 40)])]);
+    const slow = playSession([...hill, ...brushTerrain('flatten', 20, [p(40, 40), p(47, 40), p(48, 40), p(61, 40), p(70, 40)])]);
+
+    for (const x of [40, 50, 60, 70]) expect(slow.groundHeight(p(x, 40))).toBeCloseTo(quick.groundHeight(p(x, 40)), 6);
+  });
+
+  it('shows the ground levelling as the pointer drags, and is an undo step only on release', () => {
+    const editor = createEditor({ newId: sequentialIds() });
+    play(editor, hill);
+    const foot = editor.query.groundHeight(p(60, 40));
+    play(editor, [{ terrainBrush: 'flatten' }, { brushSize: 20 }, { tool: { type: 'pointerDown', point: p(40, 40) } }, { tool: { type: 'pointerMove', point: p(70, 40) } }]);
+
+    expect(editor.query.groundHeight(p(60, 40))).toBeGreaterThan(foot);
+    expect(editor.query.project().plans[0]!.yard.terrain.heights['15,10'] ?? 0).toBe(foot);
+    play(editor, [{ tool: { type: 'pointerUp', point: p(70, 40) } }, 'undo']);
+    expect(editor.query.groundHeight(p(60, 40))).toBe(foot);
+  });
+
+  it('changes nothing on flat ground', () => {
+    const query = playSession(brushTerrain('flatten', 20, slope));
+
+    expect(query.activePlan().yard.terrain.heights).toEqual({});
+    expect(query.canUndo()).toBe(false);
+  });
+
+  it('does not push the ground past the limit near the image’s edge', () => {
+    const edge = 208;
+    const query = playSession([...propertySetup, ...times(12, brushTerrain('raise', 100, [p(edge - 60, 0)])), ...brushTerrain('flatten', 100, [p(edge - 60, 0), p(edge + 30, 0)])]);
+
+    expect(query.groundHeight(p(edge, 0))).toBe(0);
+    expect(query.groundHeight(p(edge + 10, 0))).toBe(0);
   });
 });
 
