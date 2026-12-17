@@ -140,13 +140,13 @@ describe('painting next to another room', () => {
     expect(paintToward(query, A, B, inside)).toBeUndefined();
   });
 
-  it('paints just the clicked face of an outside wall', () => {
+  it('does not paint an outside face, which siding covers', () => {
     const before = playSession(room);
     const outside = p(6, -5);
 
     const query = playSession([...room, { pickSwatch: sage }, clickWall(before, A, B, outside)]);
 
-    expect(paintToward(query, A, B, outside)).toBe(sage);
+    expect(paintToward(query, A, B, outside)).toBeUndefined();
     expect(paintToward(query, A, B, inside)).toBeUndefined();
     expect(paintToward(query, B, C, inside)).toBeUndefined();
   });
