@@ -10,6 +10,7 @@ const GRASS_SIZE = 20000; // ft, far past the camera's reach
 /** Plain grass, with the satellite image laid on it once the setup is done. Hidden below ground level. */
 export function Ground() {
   const image = useEditorQuery((q) => q.groundImage());
+  const satelliteShown = useEditorQuery((q) => q.satelliteShown());
   const shown = useEditorQuery((q) => q.groundShown());
   const url = useImageUrl(image?.imageId ?? null);
   const [texture, setTexture] = useState<Texture | null>(null);
@@ -37,7 +38,7 @@ export function Ground() {
         <planeGeometry args={[GRASS_SIZE, GRASS_SIZE]} />
         <meshStandardMaterial color={GRASS} roughness={1} polygonOffset polygonOffsetFactor={2} polygonOffsetUnits={2} />
       </mesh>
-      {image && texture && (
+      {image && texture && satelliteShown && (
         <group position={toThree({ ...image.center, height: -0.1 })} rotation-y={toThreeYaw(image.rotationDeg)}>
           <mesh rotation-x={-Math.PI / 2}>
             <planeGeometry args={[image.widthFeet, image.heightFeet]} />

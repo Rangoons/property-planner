@@ -22,6 +22,8 @@ export type SessionStep =
   | { typed: string }
   | { pickSwatch: string }
   | { justThisWall: boolean }
+  /** The view button that switches the satellite image on or off. */
+  | { satelliteShown: boolean }
   /** Typing into a size field in the side panel. */
   | { size: SizeField; typed: string }
   /** Enter in a size field: keeps the size. */
@@ -70,6 +72,7 @@ function playStep(editor: Editor, step: SessionStep): void {
     openTabFor(editor, modeOfItem(step.pickItem));
     editor.pickItem(step.pickItem);
   }
+  else if ('satelliteShown' in step) editor.setSatelliteShown(step.satelliteShown);
   else if ('rotate' in step) editor.rotate(step.rotate);
   else editor.dispatch(step.command);
 }

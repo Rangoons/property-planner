@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { WallMode } from './core/walls';
+import { setSatelliteShown, useEditorQuery } from './store';
 import { cameraActions, useIsTopView } from './scene/cameraStore';
 import { setWallMode, useWallMode } from './scene/wallModeStore';
 
@@ -22,6 +23,7 @@ const icons = {
   wallsUp: icon(<><path d="M3 21h18" /><rect x="5" y="5" width="14" height="16" /><path d="M5 10h14M5 15h14M12 5v5M9 10v5M15 10v5M12 15v6" /></>),
   wallsCutaway: icon(<><path d="M3 21h18" /><path d="M5 21V5h14v16" /><path d="M5 17l14-8" /></>),
   wallsDown: icon(<><path d="M3 21h18" /><rect x="5" y="17" width="14" height="4" /></>),
+  satellite: icon(<><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" /></>),
   view3d: icon(<><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" /></>),
 };
 
@@ -55,6 +57,8 @@ const WALL_MODES: { mode: WallMode; label: string; hint: string; icon: ReactNode
 export function ViewButtons() {
   const topView = useIsTopView();
   const wallMode = useWallMode();
+  const hasImage = useEditorQuery((q) => q.groundImage() !== null);
+  const satelliteShown = useEditorQuery((q) => q.satelliteShown());
   return (
     <div className="view-buttons" role="toolbar" aria-label="View">
       <div className="view-button-row">
@@ -82,6 +86,17 @@ export function ViewButtons() {
           />
         ))}
       </div>
+      {hasImage && (
+        <div className="view-button-row" role="group" aria-label="Ground">
+          <ViewButton
+            label="Satellite"
+            hint={satelliteShown ? 'Hide the satellite image (plain grass)' : 'Show the satellite image'}
+            icon={icons.satellite}
+            pressed={satelliteShown}
+            onClick={() => setSatelliteShown(!satelliteShown)}
+          />
+        </div>
+      )}
     </div>
   );
 }
