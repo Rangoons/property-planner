@@ -3,7 +3,7 @@ import { createEditor, type Queries } from './editor';
 import type { Migrations } from './migrations';
 import { exportProjectFile, importProjectFile, ProjectFileError, readProjectFile, type ImageCodec } from './projectFile';
 import { createMemoryStorage } from './storage';
-import { drawRoom, drawSurface, play, sequentialIds, type SessionStep } from './testing/session';
+import { drawFence, drawRoom, drawSurface, play, sequentialIds, type SessionStep } from './testing/session';
 
 const p = (x: number, y: number) => ({ x, y });
 const next: SessionStep = { command: { type: 'setupNext' } };
@@ -90,6 +90,22 @@ describe('the yard in a project file', () => {
     expect(editor.query.surfaces().map((s) => s.label)).toEqual(['Vegetable garden · 800 sq ft']);
   });
 
+  it('carries fences with their styles, heights and closed loops', async () => {
+    const source = await builtProject();
+    play(source.editor, [
+      ...drawFence([p(0, 60), p(60, 60), p(60, 90)], { style: 'stone' }),
+      ...drawFence([p(60, 90), p(0, 90), p(0, 60)], { style: 'board', end: 'close' }),
+    ]);
+    const text = await exportProjectFile(source.editor, source.storage, codec, NOW);
+
+    const storage = createMemoryStorage<string>();
+    const editor = createEditor({ newId: sequentialIds() });
+    await importProjectFile(editor, storage, await readProjectFile(text, codec));
+
+    expect(editor.query.fences()).toEqual(source.editor.query.fences());
+    expect(editor.query.fences().map((f) => [f.style, f.height, f.closed])).toEqual([['stone', 3, false], ['board', 4, true]]);
+  });
+
   it('opens empty from a file saved before the yard', async () => {
     const { editor, storage } = await builtProject();
     const file = JSON.parse(await exportProjectFile(editor, storage, codec, NOW));
@@ -98,7 +114,7 @@ describe('the yard in a project file', () => {
 
     const { project } = await readProjectFile(JSON.stringify(file), codec);
 
-    expect(project.plans.map((plan) => plan.yard)).toEqual([{ surfaces: [] }]);
+    expect(project.plans.map((plan) => plan.yard)).toEqual([{ surfaces: [], fences: [] }]);
     expect(project.plans[0]!.levels[0]!.rooms).toHaveLength(2);
   });
 });
@@ -179,7 +195,7 @@ describe('migrations', () => {
       1: ({ title, ...rest }) => ({ ...rest, name: title }),
       2: (project) => ({
         ...project,
-        plans: Object.values(project.plans as object).map((plan) => ({ ...plan, yard: { surfaces: [] } })),
+        plans: Object.values(project.plans as object).map((plan) => ({ ...plan, yard: { surfaces: [], fences: [] } })),
       }),
     },
   };

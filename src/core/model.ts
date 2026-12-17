@@ -4,7 +4,7 @@ export type Id = string;
 export type Vec2 = { x: number; y: number };
 export type SwatchId = string;
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export interface Project {
   schemaVersion: number;
@@ -47,6 +47,33 @@ export interface Plan {
 export interface Yard {
   /** In drawing order: the first is at the back and the last is on top. */
   surfaces: Surface[];
+  fences: Fence[];
+}
+
+/** The two fence styles. */
+export type FenceStyle = 'board' | 'stone';
+
+/**
+ * A fence: a chain of points with one style and one height, optionally
+ * closed into a loop (the last point joins the first, which is not repeated).
+ * It stores only 2D points; its height above the ground comes from the
+ * terrain. A change of style partway along is two fences sharing an end
+ * point (the same coordinates).
+ *
+ * Gates and gaps (#32) are openings placed along the fence at an `offset`
+ * (feet along the chain from its first point, closing segment included) with
+ * a width, the counterpart of `Opening` on a wall. They arrive as an
+ * `openings` list here, and `fenceSegments` already reports each segment's
+ * start offset to place them by.
+ */
+export interface Fence {
+  id: Id;
+  style: FenceStyle;
+  /** Feet. Defaults to the style's height. */
+  height: number;
+  /** At least two, in drawing order. */
+  points: Vec2[];
+  closed: boolean;
 }
 
 /** A piece of ground covered with one material. */

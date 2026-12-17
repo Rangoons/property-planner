@@ -14,7 +14,7 @@ import { formatArea, formatLength } from './units';
 export const OUTDOOR_GRID = 1;
 
 /** A plan's yard before anything is drawn in it. */
-export const emptyYard = (): Yard => ({ surfaces: [] });
+export const emptyYard = (): Yard => ({ surfaces: [], fences: [] });
 
 /** How close, in feet, the pointer must be to a yard point or house corner to snap onto it. */
 export const OUTDOOR_SNAP_DISTANCE = 0.75;
@@ -75,9 +75,9 @@ function lockTo45(from: Vec2, point: Vec2): Vec2 {
   return direction.x !== 0 ? { x: snapOutdoor(point).x, y: from.y } : { x: from.x, y: snapOutdoor(point).y };
 }
 
-/** The points a new outdoor point can snap onto: the corners of the plan's houses (every level) and the points of its surfaces. */
+/** The points a new outdoor point can snap onto: the corners of the plan's houses (every level) and the points of its surfaces and fences. */
 export function outdoorAnchors(levels: readonly Level[], yard: Yard): Vec2[] {
-  return [...levels.flatMap((level) => level.corners.map((corner) => corner.position)), ...yard.surfaces.flatMap(surfaceOutline)];
+  return [...levels.flatMap((level) => level.corners.map((corner) => corner.position)), ...yard.surfaces.flatMap(surfaceOutline), ...yard.fences.flatMap((fence) => fence.points)];
 }
 
 /** The four corners of the rectangle between two opposite corners, counterclockwise; null when it has no width or no length. */

@@ -17,8 +17,9 @@ export function GroundInput({ yard = false }: { yard?: boolean }) {
   const active = useEditorQuery(
     (q) =>
       yard
-        ? q.activeTool() === 'surface' || q.isDraggingSurface()
-        : (isDrawingTool(q.activeTool()) && q.activeTool() !== 'surface') || (q.isDraggingItem() && !q.isDraggingSurface()),
+        ? q.activeTool() === 'surface' || q.activeTool() === 'fence' || q.isDraggingSurface() || q.isDraggingFence()
+        : (isDrawingTool(q.activeTool()) && q.activeTool() !== 'surface' && q.activeTool() !== 'fence') ||
+          (q.isDraggingItem() && !q.isDraggingSurface() && !q.isDraggingFence()),
     [yard],
   );
   const lastPoint = useRef<Vec2 | null>(null);
@@ -46,7 +47,7 @@ export function GroundInput({ yard = false }: { yard?: boolean }) {
     const nearest = isMovingOpening() ? e.intersections[0]?.point : undefined;
     const point = fromScene(nearest ?? e.point);
     lastPoint.current = point;
-    // Shift locks a surface's edges to 45° steps.
+    // Shift locks a surface's or fence's edges to 45° steps.
     toolEvent({ type, point, ...(e.shiftKey ? { shift: true } : {}) });
   };
 

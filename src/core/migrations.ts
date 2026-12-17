@@ -31,6 +31,13 @@ export const MIGRATIONS: Migrations = {
       ...project,
       plans: Array.isArray(project.plans) ? project.plans.map((plan) => ({ ...plan, yard: emptyYard() })) : project.plans,
     }),
+    // Version 3 added fences to the yard: every yard starts with none.
+    2: (project) => ({
+      ...project,
+      plans: Array.isArray(project.plans)
+        ? project.plans.map((plan) => (isRecord(plan.yard) && !Array.isArray(plan.yard.fences) ? { ...plan, yard: { ...plan.yard, fences: [] } } : plan))
+        : project.plans,
+    }),
   },
 };
 
@@ -114,5 +121,8 @@ function isYard(yard: unknown): boolean {
     const geometry = s.geometry;
     return isRecord(geometry) && geometry.kind === 'shape' && isArrayOf(geometry.outline, isVec2) && (geometry.outline as unknown[]).length >= 3;
   };
-  return isArrayOf(yard.surfaces, isSurface);
+  const isFence = (f: unknown) =>
+    isRecord(f) && isId(f.id) && (f.style === 'board' || f.style === 'stone') && isNumber(f.height) && typeof f.closed === 'boolean' &&
+    isArrayOf(f.points, isVec2) && (f.points as unknown[]).length >= (f.closed ? 3 : 2);
+  return isArrayOf(yard.surfaces, isSurface) && isArrayOf(yard.fences, isFence);
 }
