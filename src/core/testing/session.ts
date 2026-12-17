@@ -103,6 +103,16 @@ export function click(target: HitTarget, { modifier = false } = {}): SessionStep
   return { tool: { type: 'click', target, ...(modifier ? { modifier } : {}) } };
 }
 
+/** Pressing, moving and releasing at `point`: one click on the ground, holding Shift if asked. */
+export function clickGround(point: Vec2, { shift = false } = {}): SessionStep[] {
+  const held = shift ? { shift } : {};
+  return [
+    { tool: { type: 'pointerMove', point, ...held } },
+    { tool: { type: 'pointerDown', point, ...held } },
+    { tool: { type: 'pointerUp', point, ...held } },
+  ];
+}
+
 /** Picking the Room tool and dragging out one rectangle. */
 export function drawRoom(from: Vec2, to: Vec2): SessionStep[] {
   return [{ selectTool: 'room' }, ...drag(from, to)];
@@ -119,6 +129,21 @@ export function drawWall(from: Vec2, to: Vec2): SessionStep[] {
  */
 export function drawSurface(from: Vec2, to: Vec2, material?: string): SessionStep[] {
   return [material ? { pickSwatch: material } : { selectTool: 'surface' }, ...drag(from, to)];
+}
+
+/**
+ * Opening the Yard tab, picking a material (or keeping the one already
+ * picked) and clicking out a shape corner by corner. The shape is closed by
+ * clicking the first corner again (`close: 'click'`, the default) or with
+ * Enter (`'enter'`); `false` leaves it open.
+ */
+export function drawShape(corners: Vec2[], { material, close = 'click' }: { material?: string; close?: 'click' | 'enter' | false } = {}): SessionStep[] {
+  return [
+    material ? { pickSwatch: material } : { selectTool: 'surface' },
+    ...corners.flatMap((corner) => clickGround(corner)),
+    ...(close === 'click' && corners[0] ? clickGround(corners[0]) : []),
+    ...(close === 'enter' ? ['enter' as const] : []),
+  ];
 }
 
 /** In the Yard tab, clicking a surface with the Select tool. */
@@ -155,7 +180,22 @@ export function brushTerrain(brush: BrushKind, size: number, path: Vec2[]): Sess
   ];
 }
 
-/** Picking a catalog item and dragging it in to drop at `at`. */
+/** In the Yard tab, clicking a tree or raised bed with the Select tool. */
+export function selectYardItem(itemId: string): SessionStep[] {
+  return [{ mode: 'yard' }, click({ kind: 'yardItem', itemId })];
+}
+
+/** In the Yard tab, grabbing a tree or raised bed at `from` with the Select tool and dropping it with the pointer at `to`. */
+export function dragYardItem(itemId: string, from: Vec2, to: Vec2): SessionStep[] {
+  return [
+    { mode: 'yard' },
+    { tool: { type: 'pointerDown', point: from, target: { kind: 'yardItem', itemId } } },
+    { tool: { type: 'pointerMove', point: to } },
+    { tool: { type: 'pointerUp', point: to } },
+  ];
+}
+
+/** Picking a catalog item (a yard item too: its tab opens first) and dragging it in to drop at `at`. */
 export function placeItem(catalogId: string, at: Vec2): SessionStep[] {
   return [
     { pickItem: catalogId },

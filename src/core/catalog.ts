@@ -3,7 +3,7 @@
 // appliances and stairs.
 
 /** The Decorate and Build tab groupings that items are picked from. */
-export type CatalogCategory = 'furniture' | 'kitchen' | 'appliance' | 'stairs';
+export type CatalogCategory = 'furniture' | 'kitchen' | 'appliance' | 'stairs' | 'yard';
 
 /** One choice for an option, such as a fabric or wood finish. */
 export interface OptionChoice {
@@ -56,6 +56,12 @@ export interface CatalogEntry {
    * (`cabinet.*`) always are.
    */
   cabinetBody?: boolean;
+  /**
+   * Set for outdoor items (category `yard`). A `tree` is round: its width is
+   * its canopy and its height can be typed. A `bed` is a rectangle whose
+   * width and length can be typed.
+   */
+  yardKind?: 'tree' | 'bed';
   /** Set for sinks: they drop into a sink base rather than standing on their own (see sinks.ts). */
   sink?: SinkShape;
 }
@@ -202,6 +208,18 @@ const sink = (id: string, name: string, basins: 1 | 2, width: number, depth: num
   sink: { basins, width: inches(width), depth: inches(depth), basinDepth: inches(9) },
 });
 
+/** An outdoor tree or shrub at its mature size: canopy width (round, so also its depth) and height. */
+const tree = (id: string, name: string, canopy: number, height: number): CatalogEntry => ({
+  id: `tree.${id}`,
+  name,
+  category: 'yard',
+  yardKind: 'tree',
+  footprint: 'round',
+  defaultSize: { width: canopy, depth: canopy, height },
+  snapsToWalls: false,
+  options: [],
+});
+
 export const CATALOG: readonly CatalogEntry[] = [
   furniture('sofa', 'Sofa', [7, 3, 2.75], [fabric, wood]),
   furniture('armchair', 'Armchair', [3, 3, 2.75], [fabric, wood]),
@@ -250,6 +268,21 @@ export const CATALOG: readonly CatalogEntry[] = [
     defaultSize: { width: 3, depth: 12.5, height: 10 },
     snapsToWalls: true,
     options: [wood],
+  },
+  tree('deciduous', 'Deciduous tree', 30, 40),
+  tree('evergreen', 'Evergreen tree', 15, 40),
+  tree('fruit', 'Fruit tree', 15, 15),
+  tree('ornamental', 'Ornamental tree', 12, 15),
+  tree('shrub', 'Shrub', 4, 4),
+  {
+    id: 'bed.raised',
+    name: 'Raised bed',
+    category: 'yard',
+    yardKind: 'bed',
+    footprint: 'rectangle',
+    defaultSize: { width: 4, depth: 8, height: 1.5 },
+    snapsToWalls: false,
+    options: [],
   },
 ];
 

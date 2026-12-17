@@ -26,7 +26,7 @@ export function newProject(newId: IdGenerator = nanoid): Project {
     name: 'Today',
     levels: [ground],
     groundLevelId: ground.id,
-    yard: { surfaces: [], terrain: flatTerrain() },
+    yard: { surfaces: [], items: [], terrain: flatTerrain() },
   };
   return {
     schemaVersion: SCHEMA_VERSION,

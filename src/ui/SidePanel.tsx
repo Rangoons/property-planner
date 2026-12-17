@@ -12,7 +12,7 @@ import {
 } from '../core/cabinetLooks';
 import { CABINET_COLORS, COUNTERTOPS, SURFACES } from '../core/swatches';
 import { formatLength } from '../core/units';
-import { cancelSize, shortcutBlocked, commitSize, dispatch, rotate, selectTool, typeSize, useEditorQuery } from '../store';
+import { cancelSize, pressEnter, pressEscape, shortcutBlocked, commitSize, dispatch, rotate, typeSize, useEditorQuery } from '../store';
 
 const deleteSelection = () => dispatch({ type: 'deleteSelection' });
 
@@ -41,8 +41,11 @@ export function SidePanel() {
         e.preventDefault();
         rotate(e.shiftKey ? FINE_ROTATE_STEP : ROTATE_STEP);
       } else if (e.key === 'Escape') {
-        // Puts down an item picked from the catalog without placing it.
-        selectTool('select');
+        // Drops a shape being drawn, or puts down an item picked from the catalog without placing it.
+        pressEscape();
+      } else if (e.key === 'Enter') {
+        // Closes a shape being drawn.
+        if (pressEnter()) e.preventDefault();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -106,6 +109,8 @@ export function SidePanel() {
         <OpeningFields key={selection.id} opening={selection} />
       ) : selection.kind === 'surface' ? (
         <SurfaceFields key={selection.id} surface={selection} />
+      ) : selection.kind === 'yardItem' ? (
+        <YardItemFields key={selection.id} item={selection} />
       ) : (
         <>
           <h2>Wall</h2>
@@ -367,6 +372,36 @@ function OpeningFields({ opening }: { opening: Extract<SelectionView, { kind: 'o
         </button>
       )}
       <p className="side-panel-hint">Drag it along the wall to move it.</p>
+    </>
+  );
+}
+
+/** A tree's canopy width and height, or a raised bed's width and length, to type; and turning it. */
+function YardItemFields({ item }: { item: Extract<SelectionView, { kind: 'yardItem' }> }) {
+  return (
+    <>
+      <h2>{item.name}</h2>
+      <p className="side-panel-size">{item.size}</p>
+      {item.shape === 'tree' ? (
+        <>
+          <SizeInput key={`${item.id}-w`} field="canopyWidth" label="Canopy width" value={item.width} />
+          <SizeInput key={`${item.id}-h`} field="canopyHeight" label="Height" value={item.height} />
+        </>
+      ) : (
+        <>
+          <SizeInput key={`${item.id}-w`} field="bedWidth" label="Width" value={item.width} />
+          <SizeInput key={`${item.id}-l`} field="bedLength" label="Length" value={item.length ?? ''} />
+        </>
+      )}
+      <div className="side-panel-row">
+        <button type="button" title="Rotate (R)" onClick={() => rotate(ROTATE_STEP)}>
+          Rotate 90°
+        </button>
+        <button type="button" title="Rotate 45° (Shift+R)" onClick={() => rotate(FINE_ROTATE_STEP)}>
+          45°
+        </button>
+      </div>
+      <p className="side-panel-hint">Drag it to move it.</p>
     </>
   );
 }

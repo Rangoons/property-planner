@@ -31,11 +31,18 @@ export const MIGRATIONS: Migrations = {
       ...project,
       plans: Array.isArray(project.plans) ? project.plans.map((plan) => ({ ...plan, yard: { surfaces: [] } })) : project.plans,
     }),
-    // Version 3 gave the yard its terrain: every yard starts flat.
+    // Version 3 gave the yard items (trees and raised beds): every yard starts with none.
     2: (project) => ({
       ...project,
       plans: Array.isArray(project.plans)
-        ? project.plans.map((plan) => ({ ...plan, yard: { ...plan.yard, terrain: flatTerrain() } }))
+        ? project.plans.map((plan) => ({ ...plan, yard: isRecord(plan.yard) ? { ...plan.yard, items: [] } : plan.yard }))
+        : project.plans,
+    }),
+    // Version 4 gave the yard its terrain: every yard starts flat.
+    3: (project) => ({
+      ...project,
+      plans: Array.isArray(project.plans)
+        ? project.plans.map((plan) => ({ ...plan, yard: isRecord(plan.yard) ? { ...plan.yard, terrain: flatTerrain() } : plan.yard }))
         : project.plans,
     }),
   },
@@ -121,11 +128,13 @@ function isYard(yard: unknown): boolean {
     const geometry = s.geometry;
     return isRecord(geometry) && geometry.kind === 'shape' && isArrayOf(geometry.outline, isVec2) && (geometry.outline as unknown[]).length >= 3;
   };
+  const isItem = (i: unknown) =>
+    isRecord(i) && isId(i.id) && isId(i.catalogId) && isVec2(i.position) && isNumber(i.rotationDeg) && isRecord(i.options);
   const isTerrain = (t: unknown) =>
     isRecord(t) &&
     isNumber(t.cellSize) &&
     t.cellSize > 0 &&
     isRecord(t.heights) &&
     Object.entries(t.heights).every(([key, height]) => /^-?\d+,-?\d+$/.test(key) && isNumber(height));
-  return isArrayOf(yard.surfaces, isSurface) && isTerrain(yard.terrain);
+  return isArrayOf(yard.surfaces, isSurface) && isArrayOf(yard.items, isItem) && isTerrain(yard.terrain);
 }

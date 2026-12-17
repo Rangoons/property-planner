@@ -10,15 +10,16 @@ const GROUND_SIZE = 4000;
 /**
  * An invisible ground plane that turns pointer input into tool events,
  * while a tool is drawing or placing, or an item is being dragged. The house
- * tools read it at the current level's floor; the yard tools (`yard`) at the
- * ground, since the yard belongs to the plan rather than to a level.
+ * tools read it at the current level's floor; the yard tools (`yard`, which
+ * include placing and dragging trees and beds) at the ground, since the yard belongs to the plan rather than to a level.
  */
 export function GroundInput({ yard = false }: { yard?: boolean }) {
   const active = useEditorQuery(
     (q) =>
       yard
-        ? q.activeTool() === 'surface' || q.activeTool() === 'terrain' || q.isDraggingSurface()
-        : (isDrawingTool(q.activeTool()) && q.activeTool() !== 'surface' && q.activeTool() !== 'terrain') || (q.isDraggingItem() && !q.isDraggingSurface()),
+        ? q.activeTool() === 'surface' || q.activeTool() === 'terrain' || q.isDraggingSurface() || q.isPlacingYardItem() || q.isDraggingYardItem()
+        : (isDrawingTool(q.activeTool()) && q.activeTool() !== 'surface' && q.activeTool() !== 'terrain' && !q.isPlacingYardItem()) ||
+          (q.isDraggingItem() && !q.isDraggingSurface() && !q.isDraggingYardItem()),
     [yard],
   );
   const lastPoint = useRef<Vec2 | null>(null);
@@ -47,7 +48,8 @@ export function GroundInput({ yard = false }: { yard?: boolean }) {
     const nearest = isMovingOpening() ? e.intersections[0]?.point : e.intersections.find((hit) => hit.object.userData.terrain)?.point;
     const point = fromScene(nearest ?? e.point);
     lastPoint.current = point;
-    toolEvent({ type, point });
+    // Shift locks a surface's edges to 45° steps.
+    toolEvent({ type, point, ...(e.shiftKey ? { shift: true } : {}) });
   };
 
   return (

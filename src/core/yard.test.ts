@@ -392,7 +392,7 @@ describe('the yard and plans', () => {
   });
 });
 
-const flat = { surfaces: [], terrain: { cellSize: 4, heights: {} } };
+const flat = { surfaces: [], items: [], terrain: { cellSize: 4, heights: {} } };
 
 describe('a project saved before the yard', () => {
   /** What the app saved before: schema version 1, with no yard on its plans. */
@@ -430,9 +430,10 @@ describe('a project saved before the yard', () => {
     const broken = (yard: unknown) => () => migrateProject({ ...project, plans: [{ ...plan, yard }] });
 
     expect(broken({})).toThrow(ProjectFileError);
-    expect(broken({ surfaces: [{ id: 's', material: 'surface.lawn', geometry: { kind: 'shape', outline: [{ x: 0, y: 0 }] } }] })).toThrow(ProjectFileError);
     expect(broken({ surfaces: [] })).toThrow(ProjectFileError);
-    expect(broken({ surfaces: [], terrain: flat.terrain })).not.toThrow();
+    expect(broken({ surfaces: [{ id: 's', material: 'surface.lawn', geometry: { kind: 'shape', outline: [{ x: 0, y: 0 }] } }] })).toThrow(ProjectFileError);
+    expect(broken({ surfaces: [], items: [] })).toThrow(ProjectFileError);
+    expect(broken({ surfaces: [], items: [], terrain: flat.terrain })).not.toThrow();
   });
 });
 

@@ -1,14 +1,15 @@
 import { Html } from '@react-three/drei';
 import type { ThreeEvent } from '@react-three/fiber';
 import { useMemo } from 'react';
-import { BufferGeometry, Float32BufferAttribute, Shape, Vector2 } from 'three';
+import { BufferGeometry, DoubleSide, Float32BufferAttribute, Plane, Shape, Vector2, Vector3 } from 'three';
 import { inExtentFrame, type TerrainExtent } from '../core/terrain';
 import type { TerrainMesh } from '../core/editor';
-import type { SurfaceView } from '../core/yard';
+import type { SurfaceToolPreview as SurfaceToolPreviewData, SurfaceView } from '../core/yard';
 import { swatchById } from '../core/swatches';
 import { toolEvent, useEditorQuery } from '../store';
 import { useSatelliteTexture } from './Ground';
 import { fromScene, toScene } from './coords';
+import { ItemModel } from './Items';
 import { pickOnClick } from './picking';
 
 const SELECTED_TINT = '#3d8bfd';
@@ -28,6 +29,7 @@ export function Yard() {
     <group>
       <Terrain />
       <Surfaces />
+      <YardItems />
       <SurfaceToolPreview />
       <BrushCursor />
     </group>
@@ -93,6 +95,42 @@ function BrushCursor() {
   );
 }
 
+const GROUND = new Plane(new Vector3(0, 1, 0), 0);
+const hit = new Vector3();
+
+/** The trees and raised beds, standing on the ground. Clickable and draggable only in the Yard tab. */
+function YardItems() {
+  const items = useEditorQuery((q) => q.yardItems());
+  const selected = useEditorQuery((q) => {
+    const selection = q.selection();
+    return selection?.kind === 'yardItem' ? selection.id : null;
+  });
+  const selecting = useEditorQuery((q) => q.mode() === 'yard' && q.activeTool() === 'select');
+  return (
+    <group>
+      {items.map((item) => (
+        <group
+          key={item.itemId}
+          onPointerDown={selecting ? grabItem(item.itemId) : undefined}
+          onClick={selecting ? pickOnClick(() => ({ kind: 'yardItem', itemId: item.itemId })) : undefined}
+        >
+          <ItemModel item={item} selected={selected === item.itemId} />
+        </group>
+      ))}
+    </group>
+  );
+}
+
+/** Starts dragging a tree or bed with a plain left press, read where the press meets the ground so it doesn't jump. */
+function grabItem(itemId: string) {
+  return (e: ThreeEvent<PointerEvent>) => {
+    if (e.button !== 0 || e.altKey || e.shiftKey || e.metaKey || e.ctrlKey) return;
+    e.stopPropagation();
+    const point = e.ray.intersectPlane(GROUND, hit) ? fromScene(hit) : fromScene(e.point);
+    toolEvent({ type: 'pointerDown', point, target: { kind: 'yardItem', itemId } });
+  };
+}
+
 function Surfaces() {
   const surfaces = useEditorQuery((q) => q.surfaces());
   const selected = useEditorQuery((q) => {
@@ -147,10 +185,11 @@ function grab(surfaceId: string) {
   };
 }
 
-/** The rectangle and its size and area shown while dragging out a surface. */
+/** The rectangle, or the shape so far, with its size and area, shown while drawing a surface. */
 function SurfaceToolPreview() {
   const preview = useEditorQuery((q) => q.surfaceToolPreview());
   if (!preview) return null;
+  if (preview.kind === 'shape') return <ShapePreview preview={preview} />;
   const { from, to } = preview;
   const center = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
   const width = Math.max(Math.abs(to.x - from.x), 0.05);
@@ -167,3 +206,42 @@ function SurfaceToolPreview() {
     </group>
   );
 }
+
+/** A shape being clicked out: its filled outline so far, the line to the pointer, and a dot on each corner. */
+function ShapePreview({ preview }: { preview: Extract<SurfaceToolPreviewData, { kind: 'shape' }> }) {
+  const points = [...preview.corners, preview.cursor];
+  const fill = useMemo(() => (points.length >= 3 ? new Shape(points.map((p) => new Vector2(p.x, p.y))) : null), [preview]);
+  const line = useMemo(
+    () => new BufferGeometry().setFromPoints(points.map((p) => new Vector3(...toScene(p, 0.6)))),
+    [preview],
+  );
+  const label = fillCenter(points);
+  return (
+    <group>
+      {fill && (
+        <mesh position={[0, 0.6, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <shapeGeometry args={[fill]} />
+          <meshBasicMaterial color="#3d8bfd" transparent opacity={0.3} depthWrite={false} side={DoubleSide} />
+        </mesh>
+      )}
+      <line>
+        <primitive object={line} attach="geometry" />
+        <lineBasicMaterial color="#3d8bfd" />
+      </line>
+      {preview.corners.map((corner, i) => (
+        <mesh key={i} position={toScene(corner, 0.65)}>
+          <sphereGeometry args={[i === 0 && preview.corners.length >= 3 ? 0.6 : 0.35, 12, 8]} />
+          <meshBasicMaterial color={i === 0 ? '#ffffff' : '#3d8bfd'} />
+        </mesh>
+      ))}
+      <Html position={toScene(label, 0.8)} center className="size-label">
+        {preview.label}
+      </Html>
+    </group>
+  );
+}
+
+const fillCenter = (points: { x: number; y: number }[]) => ({
+  x: points.reduce((sum, p) => sum + p.x, 0) / points.length,
+  y: points.reduce((sum, p) => sum + p.y, 0) / points.length,
+});
