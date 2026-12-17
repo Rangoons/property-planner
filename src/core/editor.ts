@@ -427,6 +427,12 @@ export interface Queries {
   setup(): SetupView | null;
   /** The satellite image on the ground, or null before the setup is done. */
   groundImage(): GroundImage | null;
+  /**
+   * Whether the ground shows the satellite image (true) or plain grass
+   * (false). View state: not undoable, not in the project. Always true while
+   * no image has been set up, since there is nothing to hide.
+   */
+  satelliteShown(): boolean;
   activeTool(): ActiveTool;
   /** The swatch the active tool applies, or null for a tool without one. */
   pickedSwatch(): SwatchId | null;
@@ -507,6 +513,8 @@ export interface Editor {
   pickSwatch(swatchId: SwatchId): void;
   /** Turns "just this wall" on or off for the paint tool. */
   setJustThisWall(on: boolean): void;
+  /** Switches the ground between the satellite image and plain grass. Does nothing before an image is set up. */
+  setSatelliteShown(on: boolean): void;
   toolEvent(event: ToolEvent): void;
   /**
    * Picks a catalog item, door, window or opening to place: it follows the
@@ -577,6 +585,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
   // The swatch each swatch tool applies; tool state, not part of the project.
   let picked: Partial<Record<ActiveTool, SwatchId>> = {};
   let justThisWall = false;
+  let satelliteShown = true;
   let drag: { from: Vec2; to: Vec2 } | null = null;
   /**
    * The catalog item being placed: the turn the user gave it, where the
@@ -710,6 +719,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     activeTool: () => activeTool,
     pickedSwatch: () => picked[activeTool] ?? null,
     justThisWall: () => justThisWall,
+    satelliteShown: () => satelliteShown,
     roomToolPreview: () => (drag && activeTool === 'room' ? roomPreview(drag.from, drag.to) : null),
     wallToolPreview: () => (drag && activeTool === 'wall' ? wallPreview(drag.from, drag.to) : null),
     selection: () =>
@@ -1174,6 +1184,11 @@ export function createEditor(options: EditorOptions = {}): Editor {
       justThisWall = on;
       notify();
     },
+    setSatelliteShown(on) {
+      if (on === satelliteShown || query.groundImage() === null) return;
+      satelliteShown = on;
+      notify();
+    },
     pickItem(catalogId) {
       const isOpening = openingEntry(catalogId) !== undefined;
       if (!isOpening && !catalogEntry(catalogId)) return;
@@ -1262,6 +1277,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
       past = [];
       future = [];
       drag = null;
+      satelliteShown = true;
       notify();
     },
   };
