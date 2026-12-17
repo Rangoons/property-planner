@@ -13,7 +13,7 @@
 // is 0 and there is no cliff.
 //
 // Brushes are functions from a node's height to its next height (BRUSHES),
-// so another brush (smooth, flatten) is one more entry. Pure functions: each
+// so another brush is one more entry. Pure functions: each
 // takes a terrain and returns the next one, or the same object when nothing
 // changed.
 
@@ -38,6 +38,12 @@ export const DEFAULT_BRUSH_SIZE = 20;
 
 /** How much one dab changes the height at the center of the brush, in feet. */
 export const BRUSH_STEP = 0.25;
+
+/** How far one dab of the smooth brush takes a node toward its neighbours' average, at the center of the brush. */
+export const SMOOTH_PULL = 0.5;
+
+/** How far one dab of the flatten brush takes a node toward the stroke's height, at the center of the brush: all the way, so the path itself comes out level. */
+export const FLATTEN_PULL = 1;
 
 /** The ground the terrain covers: the satellite image, as it lies on the plan. Lengths in feet. */
 export interface TerrainExtent {
@@ -109,7 +115,7 @@ export function sculptWeight(extent: TerrainExtent, point: Vec2): number {
 // --- Brushes ---
 
 /** The brushes, in the order the tool shows them. */
-export const BRUSH_KINDS = ['raise', 'lower'] as const;
+export const BRUSH_KINDS = ['raise', 'lower', 'smooth', 'flatten'] as const;
 export type BrushKind = (typeof BRUSH_KINDS)[number];
 
 /** What a brush sees of one node as a dab lands on it. */
@@ -123,6 +129,8 @@ export interface BrushNode {
   /** The node's column and row. */
   i: number;
   j: number;
+  /** The ground height where the stroke started, which the flatten brush levels the ground to. */
+  target: number;
 }
 
 /** A brush: the height one dab leaves a node at. */
@@ -131,9 +139,16 @@ export type Brush = (node: BrushNode) => number;
 export const BRUSHES: Record<BrushKind, Brush> = {
   raise: ({ height, falloff }) => height + BRUSH_STEP * falloff,
   lower: ({ height, falloff }) => height - BRUSH_STEP * falloff,
+  // Each node moves toward the average of the four around it, so a bump is worn down into its
+  // surroundings and the ground's total height stays about the same.
+  smooth: ({ height, falloff, terrain, i, j }) => {
+    const around = (nodeHeight(terrain, i - 1, j) + nodeHeight(terrain, i + 1, j) + nodeHeight(terrain, i, j - 1) + nodeHeight(terrain, i, j + 1)) / 4;
+    return height + (around - height) * SMOOTH_PULL * falloff;
+  },
+  flatten: ({ height, falloff, target }) => height + (target - height) * FLATTEN_PULL * falloff,
 };
 
-export const BRUSH_NAMES: Record<BrushKind, string> = { raise: 'Raise', lower: 'Lower' };
+export const BRUSH_NAMES: Record<BrushKind, string> = { raise: 'Raise', lower: 'Lower', smooth: 'Smooth', flatten: 'Flatten' };
 
 export const clampBrushSize = (size: number): number => Math.min(Math.max(size, MIN_BRUSH_SIZE), MAX_BRUSH_SIZE);
 
@@ -144,7 +159,7 @@ const falloffAt = (fraction: number): number => {
 };
 
 /** Lands one dab of a brush: `diameter` feet across, centered on `at`. */
-function dab(terrain: Terrain, brush: BrushKind, diameter: number, extent: TerrainExtent, at: Vec2): Terrain {
+function dab(terrain: Terrain, brush: BrushKind, diameter: number, extent: TerrainExtent, target: number, at: Vec2): Terrain {
   const radius = diameter / 2;
   const cell = terrain.cellSize;
   const apply = BRUSHES[brush];
@@ -156,7 +171,7 @@ function dab(terrain: Terrain, brush: BrushKind, diameter: number, extent: Terra
       const weight = sculptWeight(extent, { x: i * cell, y: j * cell });
       if (weight === 0) continue;
       const before = nodeHeight(terrain, i, j);
-      const raw = apply({ height: before, falloff: falloffAt(distance / radius), terrain, i, j });
+      const raw = apply({ height: before, falloff: falloffAt(distance / radius), terrain, i, j, target });
       const limit = MAX_TERRAIN_HEIGHT * weight;
       const after = tidy(Math.min(Math.max(raw, -limit), limit));
       if (after === before) continue;
@@ -178,6 +193,8 @@ export interface BrushStroke {
   /** Diameter, feet. */
   size: number;
   extent: TerrainExtent;
+  /** The ground height where the stroke started. */
+  target: number;
   /** The terrain with the stroke so far on it. */
   terrain: Terrain;
   /** Where the path has got to. */
@@ -191,7 +208,8 @@ const spacing = (size: number) => Math.max(size / 8, 0.5);
 /** Starts a stroke: the first dab lands where the pointer went down. */
 export function startStroke(terrain: Terrain, brush: BrushKind, size: number, extent: TerrainExtent, at: Vec2): BrushStroke {
   const diameter = clampBrushSize(size);
-  return { brush, size: diameter, extent, terrain: dab(terrain, brush, diameter, extent, at), last: at, untilNext: spacing(diameter) };
+  const target = terrainHeight(terrain, at);
+  return { brush, size: diameter, extent, target, terrain: dab(terrain, brush, diameter, extent, target, at), last: at, untilNext: spacing(diameter) };
 }
 
 /** Carries a stroke on to the next point of its path. */
@@ -203,7 +221,7 @@ export function extendStroke(stroke: BrushStroke, to: Vec2): BrushStroke {
   for (; untilNext <= length; untilNext += step) {
     const t = untilNext / length;
     const at = { x: stroke.last.x + (to.x - stroke.last.x) * t, y: stroke.last.y + (to.y - stroke.last.y) * t };
-    terrain = dab(terrain, stroke.brush, stroke.size, stroke.extent, at);
+    terrain = dab(terrain, stroke.brush, stroke.size, stroke.extent, stroke.target, at);
   }
   return { ...stroke, terrain, last: to, untilNext: untilNext - length };
 }
