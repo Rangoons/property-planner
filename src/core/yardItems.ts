@@ -9,6 +9,7 @@
 import { catalogEntry, defaultOptions, type CatalogEntry } from './catalog';
 import { itemSize, itemView, normalizeRotation, type ItemView } from './items';
 import type { Id, Item, Vec2, Yard } from './model';
+import { terrainHeight } from './terrain';
 
 /** The biggest canopy, bed width or bed length that can be typed, in feet. */
 export const MAX_YARD_ITEM_SPAN = 100;
@@ -41,11 +42,16 @@ export function newYardItem(entry: CatalogEntry, id: Id, position: Vec2, rotatio
   return { id, catalogId: entry.id, position: { ...position }, rotationDeg: normalizeRotation(rotationDeg), options: defaultOptions(entry) };
 }
 
-/** The yard's items as the shell draws them, with the one being dragged shown where it is now. */
+/**
+ * The yard's items as the shell draws them, with the one being dragged shown
+ * where it is now. Each stands at the ground height under its center (its
+ * `elevation`), so it rides along when the terrain is sculpted; its plan
+ * position never changes.
+ */
 export function yardItemViews(yard: Yard, moving?: YardItemMove | null): ItemView[] {
   return yard.items.flatMap((item) => {
     const view = itemView(moving?.itemId === item.id ? { ...item, position: moving.position } : item);
-    return view ? [view] : [];
+    return view ? [{ ...view, elevation: terrainHeight(yard.terrain, view.position) + view.elevation }] : [];
   });
 }
 
