@@ -708,6 +708,9 @@ button.primary {
   border-radius: 8px;
   background: rgb(255 255 255 / 0.85);
   font-size: 13px;
+  /* Many levels scroll rather than run under the bottom panel. */
+  max-height: calc(100vh - 64px - var(--bottom-panel-height) - 36px);
+  overflow-y: auto;
 }
 
 .area-summary table {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Id } from '../core/model';
+import { useDismiss } from './useDismiss';
 import { dispatch, shortcutBlocked, useEditorQuery } from '../store';
 
 /** The plan menu in the top bar: switch, duplicate, rename and delete plans. */
@@ -38,10 +39,13 @@ export function PlanSwitcher() {
     dispatch({ type: 'deletePlan', planId: active.id });
   };
 
+  const menuRef = useRef<HTMLDivElement>(null);
+  useDismiss(menuRef, open, close);
+
   const renamingId = renaming === 'active' ? active.id : renaming;
 
   return (
-    <div className="menu plan-switcher">
+    <div className="menu plan-switcher" ref={menuRef}>
       <button
         type="button"
         aria-haspopup="menu"

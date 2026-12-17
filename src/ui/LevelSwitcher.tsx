@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useDismiss } from './useDismiss';
 import { dispatch, shortcutBlocked, useEditorQuery } from '../store';
 import { setFadeLowerLevels, useFadeLowerLevels } from '../scene/levelFadeStore';
 import { RenameField } from './PlanSwitcher';
@@ -47,10 +48,13 @@ export function LevelSwitcher() {
     dispatch({ type: 'deleteLevel', levelId: current.id });
   };
 
+  const menuRef = useRef<HTMLDivElement>(null);
+  useDismiss(menuRef, open, close);
+
   const ceiling = levels.find((l) => l.id === current.id)?.ceilingText ?? '';
 
   return (
-    <div className="menu plan-switcher level-switcher">
+    <div className="menu plan-switcher level-switcher" ref={menuRef}>
       <button
         type="button"
         aria-label="Level down"

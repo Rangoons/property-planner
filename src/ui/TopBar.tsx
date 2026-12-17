@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { FILE_EXTENSION, ProjectFileError } from '../core/projectFile';
 import { dispatch, shortcutBlocked, exportProject, importProject, readImportFile, redo, undo, useEditorQuery, useExportStatus } from '../store';
+import { useDismiss } from './useDismiss';
 import { LevelSwitcher } from './LevelSwitcher';
 import { PlanSwitcher } from './PlanSwitcher';
 
@@ -34,6 +35,8 @@ export function TopBar() {
   const [menuOpen, setMenuOpen] = useState(false);
   const exportLabel = useExportStatus().label;
   const fileInput = useRef<HTMLInputElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useDismiss(menuRef, menuOpen, () => setMenuOpen(false));
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -57,7 +60,7 @@ export function TopBar() {
       <button type="button" onClick={redo} disabled={!canRedo} title="Redo (⌘⇧Z)">
         ↷ Redo
       </button>
-      <div className="menu">
+      <div className="menu" ref={menuRef}>
         <button type="button" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
           Menu
         </button>
