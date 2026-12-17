@@ -5,9 +5,14 @@ import type { Vec2 } from './model';
 
 export const EPSILON = 1e-6;
 
+/** Rounds away floating-point noise (and turns -0 into 0) so computed coordinates compare cleanly. */
+export const tidy = (n: number) => Math.round(n * 1e6) / 1e6 + 0;
+
 const sub = (a: Vec2, b: Vec2): Vec2 => ({ x: a.x - b.x, y: a.y - b.y });
 const cross = (a: Vec2, b: Vec2) => a.x * b.y - a.y * b.x;
-const samePoint = (a: Vec2, b: Vec2) => Math.abs(a.x - b.x) < EPSILON && Math.abs(a.y - b.y) < EPSILON;
+export const samePoint = (a: Vec2, b: Vec2) => Math.abs(a.x - b.x) < EPSILON && Math.abs(a.y - b.y) < EPSILON;
+/** The points with each one that exactly repeats the one before it left out. */
+export const withoutRepeats = (points: readonly Vec2[]): Vec2[] => points.filter((p, i) => i === 0 || p.x !== points[i - 1]!.x || p.y !== points[i - 1]!.y);
 const at = <T>(list: readonly T[], i: number): T => list[((i % list.length) + list.length) % list.length]!;
 
 export function signedArea(polygon: readonly Vec2[]): number {

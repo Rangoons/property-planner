@@ -7,12 +7,12 @@ import { catalogEntry, COUNTERTOP_THICKNESS } from './catalog';
 import { frameAxes, TOUCH_EPSILON } from './footprints';
 import { itemViews, type ItemView } from './items';
 import type { Id, Level, SwatchId, Vec2, WallFace, WallSide } from './model';
+import { EPSILON, tidy } from './geometry';
 import { cabinetRuns } from './runs';
 import { DEFAULT_BACKSPLASH } from './swatches';
 
 export const BACKSPLASH_HEIGHT = 1.5;
 
-const EPSILON = 1e-6;
 
 /** One rectangle of backsplash on a wall face. */
 export interface Backsplash extends WallFace {
@@ -115,7 +115,6 @@ function mergeStretches(stretches: readonly { from: number; to: number }[]): { f
   return merged;
 }
 
-const tidy = (n: number) => Math.round(n * 1e6) / 1e6 + 0;
 
 /**
  * The backsplash on a level: on each wall face behind a countertop run,

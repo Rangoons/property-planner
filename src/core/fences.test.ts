@@ -4,6 +4,7 @@ import { migrateProject, ProjectFileError } from './migrations';
 import { SCHEMA_VERSION } from './model';
 import {
   clickGround,
+  drawDeck,
   drawFence,
   drawRoom,
   dragFencePoint,
@@ -92,6 +93,12 @@ describe('drawing a fence', () => {
     const query = playSession([...drawSurface(p(0, 0), p(30, 20)), ...drawFence([p(60, 0), p(30.4, 20.3)])]);
 
     expect(query.fences()[0]!.points[1]).toEqual(p(30, 20));
+  });
+
+  it('snaps to a deck corner', () => {
+    const query = playSession([...drawDeck(p(10.5, 10.5), p(20, 20)), ...drawFence([p(40, 10.5), p(10.8, 10.9)])]);
+
+    expect(query.fences()[0]!.points[1]).toEqual(p(10.5, 10.5));
   });
 
   it('previews the last run while drawing', () => {

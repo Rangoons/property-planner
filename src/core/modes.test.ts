@@ -39,7 +39,7 @@ describe('the mode', () => {
     expect(query.pickedOpening()).toBeNull();
   });
 
-  it('keeps the selection when the mode switches, as the panel always has', () => {
+  it('keeps a house selection when switching between Build and Decorate, as the panel always has', () => {
     const drawn = [...room, { selectTool: 'select' } as const];
     const roomId = playSession(drawn).roomLabels()[0]!.roomId;
 

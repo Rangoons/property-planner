@@ -6,9 +6,9 @@
 // object when nothing changes, so the editor can tell a no-op from an edit.
 
 import { drapePolygon, type DrapedMesh } from './draping';
-import { centroid, signedArea } from './geometry';
-import type { Id, Level, Surface, SurfaceGeometry, SwatchId, Terrain, Vec2, Yard } from './model';
-import { swatchById } from './swatches';
+import { centroid, signedArea, withoutRepeats } from './geometry';
+import type { DeckRect, Id, Level, Surface, SurfaceGeometry, SwatchId, Terrain, Vec2, Yard } from './model';
+import { swatchName } from './swatches';
 import { flatTerrain, terrainHeight } from './terrain';
 import { formatArea, formatLength } from './units';
 
@@ -18,7 +18,7 @@ export const OUTDOOR_GRID = 1;
 /** A plan's yard before anything is drawn in it. */
 export const emptyYard = (): Yard => ({ surfaces: [], fences: [], items: [], terrain: flatTerrain() });
 
-/** How close, in feet, the pointer must be to a yard point or house corner to snap onto it. */
+/** How close, in feet, the pointer must be to a yard point or house or deck corner to snap onto it. */
 export const OUTDOOR_SNAP_DISTANCE = 0.75;
 
 /** Snaps a point to the outdoor grid. */
@@ -29,7 +29,7 @@ export function snapOutdoor(point: Vec2): Vec2 {
 
 /** What the outdoor snapping rule snaps to and measures from. */
 export interface OutdoorSnap {
-  /** Points to snap onto when the pointer is near one: yard points and house corners (see `outdoorAnchors`). */
+  /** Points to snap onto when the pointer is near one: yard points and house and deck corners (see `outdoorAnchors`). */
   anchors?: readonly Vec2[];
   /** The previous point of what is being drawn. Shift locks the edge from here. */
   from?: Vec2 | null;
@@ -80,9 +80,20 @@ function lockTo45(from: Vec2, point: Vec2): Vec2 {
 /** The points the user placed to draw a surface: its outline's corners, or a path's centerline points. */
 export const surfaceAnchors = (surface: Surface): Vec2[] => (surface.geometry.kind === 'path' ? surface.geometry.centerline : surface.geometry.outline);
 
-/** The points a new outdoor point can snap onto: the corners of the plan's houses (every level) and the points of its surfaces and fences. */
+/** The points a new outdoor point can snap onto: the corners of the plan's houses (walls and decks, on every level) and the points of its surfaces and fences. */
 export function outdoorAnchors(levels: readonly Level[], yard: Yard): Vec2[] {
-  return [...levels.flatMap((level) => level.corners.map((corner) => corner.position)), ...yard.surfaces.flatMap(surfaceAnchors), ...yard.fences.flatMap((fence) => fence.points)];
+  const deckCorners = (rect: DeckRect): Vec2[] => [
+    { x: rect.x0, y: rect.y0 },
+    { x: rect.x1, y: rect.y0 },
+    { x: rect.x1, y: rect.y1 },
+    { x: rect.x0, y: rect.y1 },
+  ];
+  return [
+    ...levels.flatMap((level) => level.corners.map((corner) => corner.position)),
+    ...levels.flatMap((level) => level.decks.flatMap((deck) => deck.rects.flatMap(deckCorners))),
+    ...yard.surfaces.flatMap(surfaceAnchors),
+    ...yard.fences.flatMap((fence) => fence.points),
+  ];
 }
 
 /** What the Surface tool draws: a shape corner by corner (or a dragged rectangle), or a path along a centerline. */
@@ -132,7 +143,7 @@ const ARC_STEP = Math.PI / 36;
  * a point instead.
  */
 export function pathOutline(centerline: readonly Vec2[], width: number): Vec2[] {
-  const points = centerline.filter((p, i) => i === 0 || p.x !== centerline[i - 1]!.x || p.y !== centerline[i - 1]!.y);
+  const points = withoutRepeats(centerline);
   if (points.length < 2) return [];
   const half = width / 2;
   const unit = (from: Vec2, to: Vec2): Vec2 => {
@@ -243,8 +254,6 @@ export interface SurfaceView {
   mesh: DrapedMesh;
 }
 
-const materialName = (material: SwatchId) => swatchById(material)?.name ?? material;
-
 /** The text for a size with an area, e.g. "Vegetable garden · 800 sq ft". */
 const labelOf = (name: string, area: number) => `${name} · ${formatArea(area)}`;
 
@@ -280,10 +289,10 @@ export function surfaceViews(yard: Yard, moving?: SurfaceMove | null): SurfaceVi
       surfaceId: surface.id,
       name,
       material: surface.material,
-      materialName: materialName(surface.material),
+      materialName: swatchName(surface.material),
       outline,
       area,
-      label: labelOf(name || materialName(surface.material), area),
+      label: labelOf(name || swatchName(surface.material), area),
       center: labelPoint(shifted, outline),
       pathWidth: shifted.geometry.kind === 'path' ? shifted.geometry.width : null,
       layer,
@@ -366,7 +375,7 @@ export function shapePreview({ corners, cursor }: ShapeDraft): ShapePreview {
  * repeated points. Null when the corners enclose nothing.
  */
 export function shapeOutline(corners: readonly Vec2[]): Vec2[] | null {
-  const distinct = corners.filter((c, i) => i === 0 || c.x !== corners[i - 1]!.x || c.y !== corners[i - 1]!.y);
+  const distinct = withoutRepeats(corners);
   const first = distinct[0];
   const last = distinct[distinct.length - 1];
   if (first && last && distinct.length > 1 && first.x === last.x && first.y === last.y) distinct.pop();
@@ -384,7 +393,7 @@ export function shapeGeometry(corners: readonly Vec2[]): SurfaceGeometry | null 
 
 /** The geometry a path through these points makes, or null when they go nowhere or the width isn't one a path can have. */
 export function pathGeometry(points: readonly Vec2[], width: number): SurfaceGeometry | null {
-  const centerline = points.filter((p, i) => i === 0 || p.x !== points[i - 1]!.x || p.y !== points[i - 1]!.y);
+  const centerline = withoutRepeats(points);
   if (centerline.length < 2 || !(width >= MIN_PATH_WIDTH && width <= MAX_PATH_WIDTH)) return null;
   return { kind: 'path', centerline, width };
 }

@@ -3,12 +3,11 @@
 // as it is right now. The same functions serve surfaces, fence runs and,
 // later, the openings in a fence.
 
-import { signedArea, triangulate } from './geometry';
+import { EPSILON, signedArea, triangulate } from './geometry';
 import type { Terrain, Vec2 } from './model';
 import { clipToConvex } from './stairs';
 import { isFlat, terrainHeight } from './terrain';
 
-const EPSILON = 1e-6;
 
 /** The distance, in feet, between the lines that draped things are cut along: half a terrain cell. */
 export const drapeStep = (terrain: Terrain): number => terrain.cellSize / 2;

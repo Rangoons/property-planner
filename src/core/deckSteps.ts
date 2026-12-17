@@ -7,7 +7,7 @@
 // Everything here works on a deck's outline edges, which decks.ts finds;
 // nothing here imports it.
 
-import { EPSILON } from './geometry';
+import { EPSILON, tidy } from './geometry';
 import type { DeckSteps, Id, Vec2 } from './model';
 import { MAX_STAIR_WIDTH, MIN_STAIR_WIDTH, stairSteps, TREAD_DEPTH, type StairSteps } from './stairs';
 import { GRID_SIZE } from './units';
@@ -22,7 +22,6 @@ export const STEPS_REACH = 2;
 /** A drop smaller than this needs no steps: the deck is on the ground. */
 const MIN_RISE = 0.05;
 
-const tidy = (n: number) => Math.round(n * 1e6) / 1e6 + 0;
 
 export const fitsStepsWidth = (feet: number) => feet >= MIN_STEPS_WIDTH && feet <= MAX_STEPS_WIDTH;
 

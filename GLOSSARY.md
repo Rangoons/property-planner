@@ -26,8 +26,20 @@ A wall of a building, drawn on a level. Rooms are found from walls, and doors an
 _Avoid_: using "wall" for anything outdoors; a rock wall is a fence
 
 **Deck**:
-An open wooden platform attached to the house, drawn on a level at that level's floor height and held up by posts down to the ground. It's part of the house, not the yard.
+An open wooden platform attached to the house, drawn on a level at that level's floor height and held up by posts down to the ground. It's part of the house, not the yard. In the code its height is the level's `elevation`, the height of the top of that level's floor, the same word `LevelView` uses (see **Ground height** for why that isn't the terrain's height).
 _Avoid_: porch, patio (a patio is a surface), platform
+
+**Decking**:
+The boards a deck is surfaced with, chosen from the decking swatches such as cedar. The railing matches it unless given its own.
+_Avoid_: deck material, boards
+
+**Railing**:
+The wooden barrier along a deck's open edges. It's on by default and can be switched off one edge at a time, such as where steps or a door open onto the deck. There is none along an edge against a wall.
+_Avoid_: balustrade, fence (a fence stands in the yard)
+
+**Deck steps**:
+The stairs down from a deck's edge to the ground. Only where they stand and how wide they are is stored: how many steps there are comes from the drop between the deck and the ground where they land, so they follow the terrain. A deck on the ground needs none.
+_Avoid_: stairs (those join levels inside the house), stoop
 
 ### The yard
 
@@ -59,4 +71,16 @@ _Avoid_: object, asset, prop
 
 **Terrain**:
 The shape of the ground in a plan's yard: its hills and slopes, sculpted with brushes. Everything outdoors sits on it.
-_Avoid_: elevation (that's a height), landscape, topography
+_Avoid_: landscape, topography
+
+**Ground height**:
+How high the terrain is at one point, in feet from the flat ground. Yard things never store it; they always take it from the terrain (ADR-0001).
+_Avoid_: elevation, altitude
+
+In code, `elevation` is not a terrain height: it is the height of a level's floor (`LevelView.elevation`, which a deck uses), or how far an item sits above its floor (`ItemView.elevation`, a rendering offset such as a hanging cabinet's).
+
+### Using the app
+
+**Mode**:
+One of the three tabs along the bottom, **Build**, **Decorate** and **Yard**. Each offers its own tools and catalog. Choosing a tab starts from the Select tool, and leaving the Yard tab clears a selected fence, surface, gate or other yard thing.
+_Avoid_: tab (in the code), view, screen

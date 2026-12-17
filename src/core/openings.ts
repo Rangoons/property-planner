@@ -3,9 +3,9 @@
 
 import { openingEntry, type OpeningEntry, type OpeningKind, type OpeningLook, type OpeningSize } from './catalog';
 import type { Id, Level, Opening, Vec2, Wall } from './model';
-import { GRID_SIZE } from './units';
+import { EPSILON, tidy } from './geometry';
+import { snapOffset } from './units';
 
-const EPSILON = 1e-6;
 
 /** How close a dropped opening must come to a wall's centerline to snap into it, in feet. */
 export const OPENING_SNAP_DISTANCE = 2;
@@ -68,7 +68,6 @@ function wallLine(level: Level, wallId: Id): WallLine | null {
   };
 }
 
-const tidy = (n: number) => Math.round(n * 1e6) / 1e6 + 0;
 const at = (line: WallLine, offset: number): Vec2 => ({
   x: tidy(line.start.x + line.dir.x * offset),
   y: tidy(line.start.y + line.dir.y * offset),
@@ -120,7 +119,6 @@ function nearestFreeCenter(line: WallLine, taken: [number, number][], width: num
   return best === null ? null : tidy(best);
 }
 
-const snapOffset = (n: number) => Math.round(n / GRID_SIZE) * GRID_SIZE + 0;
 
 /** Where an opening goes on a wall: the wall and its center's distance from the wall's start. */
 export interface OpeningSpot {
