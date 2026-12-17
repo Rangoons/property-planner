@@ -3,6 +3,7 @@
 // it was written with; loading one runs the migrations from that version up
 // to the current one, in order.
 import { SCHEMA_VERSION, type Project } from './model';
+import { flatTerrain } from './terrain';
 
 /** Project data as stored, before it is known to fit the current schema. */
 export type StoredProject = Record<string, unknown>;
@@ -35,6 +36,13 @@ export const MIGRATIONS: Migrations = {
       ...project,
       plans: Array.isArray(project.plans)
         ? project.plans.map((plan) => ({ ...plan, yard: isRecord(plan.yard) ? { ...plan.yard, items: [] } : plan.yard }))
+        : project.plans,
+    }),
+    // Version 4 gave the yard its terrain: every yard starts flat.
+    3: (project) => ({
+      ...project,
+      plans: Array.isArray(project.plans)
+        ? project.plans.map((plan) => ({ ...plan, yard: isRecord(plan.yard) ? { ...plan.yard, terrain: flatTerrain() } : plan.yard }))
         : project.plans,
     }),
   },
@@ -122,5 +130,11 @@ function isYard(yard: unknown): boolean {
   };
   const isItem = (i: unknown) =>
     isRecord(i) && isId(i.id) && isId(i.catalogId) && isVec2(i.position) && isNumber(i.rotationDeg) && isRecord(i.options);
-  return isArrayOf(yard.surfaces, isSurface) && isArrayOf(yard.items, isItem);
+  const isTerrain = (t: unknown) =>
+    isRecord(t) &&
+    isNumber(t.cellSize) &&
+    t.cellSize > 0 &&
+    isRecord(t.heights) &&
+    Object.entries(t.heights).every(([key, height]) => /^-?\d+,-?\d+$/.test(key) && isNumber(height));
+  return isArrayOf(yard.surfaces, isSurface) && isArrayOf(yard.items, isItem) && isTerrain(yard.terrain);
 }

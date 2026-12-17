@@ -349,7 +349,7 @@ describe('yard items in saved projects', () => {
     const project = playSession([]).project();
     return {
       ...project,
-      schemaVersion: SCHEMA_VERSION - 1,
+      schemaVersion: 2,
       plans: project.plans.map((plan) => ({ ...plan, yard: { surfaces: [] } })),
     };
   }

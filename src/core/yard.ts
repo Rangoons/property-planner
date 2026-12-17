@@ -8,13 +8,14 @@
 import { centroid, signedArea } from './geometry';
 import type { Id, Level, Surface, SwatchId, Vec2, Yard } from './model';
 import { swatchById } from './swatches';
+import { flatTerrain } from './terrain';
 import { formatArea, formatLength } from './units';
 
 /** Outdoor points snap to a 1 ft grid, at any angle. */
 export const OUTDOOR_GRID = 1;
 
 /** A plan's yard before anything is drawn in it. */
-export const emptyYard = (): Yard => ({ surfaces: [], items: [] });
+export const emptyYard = (): Yard => ({ surfaces: [], items: [], terrain: flatTerrain() });
 
 /** How close, in feet, the pointer must be to a yard point or house corner to snap onto it. */
 export const OUTDOOR_SNAP_DISTANCE = 0.75;

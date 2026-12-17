@@ -95,7 +95,7 @@ describe('the yard in a project file', () => {
     expect(editor.query.yardItems()).toEqual([]);
   });
 
-  it('opens empty from a file saved before the yard', async () => {
+  it('opens empty, with flat terrain, from a file saved before the yard', async () => {
     const { editor, storage } = await builtProject();
     const file = JSON.parse(await exportProjectFile(editor, storage, codec, NOW));
     file.project.schemaVersion = 1;
@@ -103,7 +103,7 @@ describe('the yard in a project file', () => {
 
     const { project } = await readProjectFile(JSON.stringify(file), codec);
 
-    expect(project.plans.map((plan) => plan.yard)).toEqual([{ surfaces: [], items: [] }]);
+    expect(project.plans.map((plan) => plan.yard)).toEqual([{ surfaces: [], items: [], terrain: { cellSize: 4, heights: {} } }]);
     expect(project.plans[0]!.levels[0]!.rooms).toHaveLength(2);
   });
 });
@@ -184,7 +184,7 @@ describe('migrations', () => {
       1: ({ title, ...rest }) => ({ ...rest, name: title }),
       2: (project) => ({
         ...project,
-        plans: Object.values(project.plans as object).map((plan) => ({ ...plan, yard: { surfaces: [], items: [] } })),
+        plans: Object.values(project.plans as object).map((plan) => ({ ...plan, yard: { surfaces: [], items: [], terrain: { cellSize: 4, heights: {} } } })),
       }),
     },
   };

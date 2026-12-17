@@ -1,5 +1,5 @@
 import { nanoid } from 'nanoid';
-import type { Id, Item, Level, Plan, Project, Surface, SurfaceGeometry, SwatchId, Vec2, WallFace, WallSide, Yard } from './model';
+import type { Id, Item, Level, Plan, Project, Surface, SurfaceGeometry, SwatchId, Terrain, Vec2, WallFace, WallSide, Yard } from './model';
 import { DEFAULT_SURFACE, swatchSetOf } from './swatches';
 import { DEFAULT_WALL_THICKNESS, newProject, type IdGenerator } from './project';
 import {
@@ -120,6 +120,19 @@ import {
   type SurfaceView,
 } from './yard';
 import {
+  BRUSH_KINDS,
+  brushTerrain,
+  clampBrushSize,
+  DEFAULT_BRUSH_SIZE,
+  extendStroke,
+  startStroke,
+  terrainExtent,
+  terrainHeight,
+  type BrushKind,
+  type BrushStroke,
+} from './terrain';
+import { houseFootprint, terrainMesh, type TerrainMesh } from './terrainMesh';
+import {
   addYardItem,
   fitsYardItem,
   isYardItem,
@@ -136,6 +149,8 @@ import {
 } from './yardItems';
 
 export { MIN_WALL_LENGTH };
+export { BRUSH_KINDS, MAX_BRUSH_SIZE, MIN_BRUSH_SIZE, BRUSH_NAMES, type BrushKind } from './terrain';
+export type { TerrainMesh } from './terrainMesh';
 
 /**
  * What a click in the 3D view landed on, found by the shell's raycast.
@@ -332,7 +347,7 @@ export const SIZE_DOES_NOT_FIT = `That size doesn't fit here`;
  * The tools in the bottom panel. `select` is the default. `paint`, `floor`
  * and `siding` apply the picked swatch to what is clicked.
  */
-export type ToolName = 'select' | 'room' | 'wall' | 'paint' | 'floor' | 'siding' | 'backsplash' | 'surface';
+export type ToolName = 'select' | 'room' | 'wall' | 'paint' | 'floor' | 'siding' | 'backsplash' | 'surface' | 'terrain';
 
 /**
  * The tools that use a swatch, named after the swatch set they use. All
@@ -361,7 +376,7 @@ export const MODES: readonly Mode[] = ['build', 'decorate', 'yard'];
 const MODE_TOOLS: Record<Mode, readonly ToolName[]> = {
   build: ['select', 'room', 'wall'],
   decorate: ['select', 'paint', 'floor', 'siding', 'backsplash'],
-  yard: ['select', 'surface'],
+  yard: ['select', 'surface', 'terrain'],
 };
 
 /** The mode a tool is chosen in, or null for `select`, which every mode has. */
@@ -521,6 +536,12 @@ export type Command =
   /** Moves a surface under all the others. */
   | { type: 'sendSurfaceToBack'; surfaceId: Id }
   | { type: 'deleteSurface'; surfaceId: Id }
+  /**
+   * Sculpts the active plan's terrain with one brush stroke along `path`
+   * (plan points, in order), `size` feet across. Ground beyond the image's
+   * edge doesn't change; a stroke that changes nothing is ignored.
+   */
+  | { type: 'brushTerrain'; brush: BrushKind; size: number; path: Vec2[] }
   /** A tree or raised bed (a yard catalog id) at an exact spot in the active plan's yard; ignored for any other catalog id. */
   | { type: 'placeYardItem'; catalogId: string; position: Vec2; rotationDeg: number; itemId?: Id }
   | { type: 'moveYardItem'; itemId: Id; position: Vec2 }
@@ -630,6 +651,26 @@ export interface Queries {
    * dragged shown where it is now. Empty while the yard is hidden.
    */
   surfaces(): SurfaceView[];
+  /**
+   * The ground height at a plan point, in feet above the ground level's
+   * floor (negative below it). 0 on untouched ground and past the satellite
+   * image's edge. It includes a brush stroke still being dragged. Available
+   * whether or not the yard is shown.
+   */
+  groundHeight(point: Vec2): number;
+  /**
+   * The sculpted ground as a mesh to draw, without the triangles inside the
+   * house's footprint, or null while the ground is flat. The same object
+   * until the terrain or the house changes.
+   */
+  terrainMesh(): TerrainMesh | null;
+  /** The brush the Terrain tool sculpts with. */
+  terrainBrush(): BrushKind;
+  /** How wide the brush is, in feet. */
+  brushSize(): number;
+  /** Where the brush would land while the Terrain tool is hovering over the ground, or null. */
+  brushCursor(): { center: Vec2; radius: number; brush: BrushKind } | null;
+  /** The selected wall, room, item, opening or surface, or null when nothing is selected. */
   /** The selected wall, room, item, opening, surface, tree or raised bed, or null when nothing is selected. */
   selection(): SelectionView | null;
   /** Boxes to draw for the walls of a level (the current level by default). */
@@ -721,6 +762,10 @@ export interface Editor {
   pickSwatch(swatchId: SwatchId): void;
   /** Turns "just this wall" on or off for the paint tool. */
   setJustThisWall(on: boolean): void;
+  /** Chooses the brush the Terrain tool sculpts with. Not an undo step and not saved. */
+  setTerrainBrush(brush: BrushKind): void;
+  /** Sets the brush's width in feet, kept between the smallest and largest size. Not an undo step and not saved. */
+  setBrushSize(feet: number): void;
   /** Switches the ground between the satellite image and plain grass. Does nothing before an image is set up. */
   setSatelliteShown(on: boolean): void;
   toolEvent(event: ToolEvent): void;
@@ -801,6 +846,13 @@ export function createEditor(options: EditorOptions = {}): Editor {
   let shape: ShapeDraft | null = null;
   /** The surface being dragged, and how far it has been moved so far. */
   let movingSurface: SurfaceMove | null = null;
+  // The Terrain tool: the brush and its width (tool state, like the picked swatch), the stroke being
+  // dragged with the terrain so far, the points it has passed through, and where the brush hovers.
+  let terrainBrush: BrushKind = BRUSH_KINDS[0];
+  let brushSize = DEFAULT_BRUSH_SIZE;
+  let stroke: { path: Vec2[]; state: BrushStroke } | null = null;
+  let brushHover: Vec2 | null = null;
+  let meshCache: { terrain: Terrain; levels: Plan['levels']; groundLevelId: Id; mesh: TerrainMesh | null } | null = null;
   /** The tree or raised bed being dragged. */
   let movingYardItem: YardItemMove | null = null;
   /**
@@ -946,6 +998,21 @@ export function createEditor(options: EditorOptions = {}): Editor {
     },
     yardShown: () => query.groundShown(),
     surfaces: () => (query.yardShown() ? surfaceViews(activePlan().yard, movingSurface) : []),
+    groundHeight: (point) => terrainHeight(stroke?.state.terrain ?? activePlan().yard.terrain, point),
+    terrainMesh: () => {
+      const plan = activePlan();
+      const terrain = stroke?.state.terrain ?? plan.yard.terrain;
+      if (!meshCache || meshCache.terrain !== terrain || meshCache.levels !== plan.levels || meshCache.groundLevelId !== plan.groundLevelId) {
+        meshCache = { terrain, levels: plan.levels, groundLevelId: plan.groundLevelId, mesh: terrainMesh(terrain, houseFootprint(plan)) };
+      }
+      return query.yardShown() ? meshCache.mesh : null;
+    },
+    terrainBrush: () => terrainBrush,
+    brushSize: () => brushSize,
+    brushCursor: () =>
+      brushHover && activeTool === 'terrain' && query.yardShown()
+        ? { center: brushHover, radius: brushSize / 2, brush: terrainBrush }
+        : null,
     yardItems: () => (query.yardShown() ? yardItemViews(activePlan().yard, movingYardItem) : []),
     selection: () =>
       state.selection
@@ -1350,6 +1417,11 @@ export function createEditor(options: EditorOptions = {}): Editor {
       }
       return;
     }
+    if (activeTool === 'terrain') {
+      terrainEvent(event);
+      notify();
+      return;
+    }
     if (activeTool === 'surface' && !query.yardShown()) {
       shape = null;
       return;
@@ -1382,6 +1454,33 @@ export function createEditor(options: EditorOptions = {}): Editor {
       }
     }
     notify();
+  };
+
+  /**
+   * Sculpting with the Terrain tool: the stroke shows as the pointer drags
+   * and is one undo step, committed when it is released.
+   */
+  const terrainEvent = (event: Exclude<ToolEvent, { type: 'click' }>) => {
+    if (!query.yardShown()) return;
+    const extent = terrainExtent(state.project.site);
+    switch (event.type) {
+      case 'pointerDown':
+        brushHover = event.point;
+        stroke = { path: [event.point], state: startStroke(activePlan().yard.terrain, terrainBrush, brushSize, extent, event.point) };
+        break;
+      case 'pointerMove':
+        brushHover = event.point;
+        if (stroke) stroke = { path: [...stroke.path, event.point], state: extendStroke(stroke.state, event.point) };
+        break;
+      case 'pointerUp': {
+        if (!stroke) return;
+        const path = [...stroke.path, event.point];
+        const brush = stroke.state.brush;
+        stroke = null;
+        run({ type: 'brushTerrain', brush, size: brushSize, path });
+        break;
+      }
+    }
   };
 
   /** Slides the selected wall sideways with the pointer, in grid steps, previewing until release. */
@@ -1523,6 +1622,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     moving = null;
     movingOpening = null;
     movingSurface = null;
+    stroke = null;
     movingYardItem = null;
     notify();
   };
@@ -1541,6 +1641,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
     placingOpening = null;
     movingOpening = null;
     movingSurface = null;
+    stroke = null;
     movingYardItem = null;
     wallDrag = null;
     sizeEdit = null;
@@ -1581,6 +1682,17 @@ export function createEditor(options: EditorOptions = {}): Editor {
       justThisWall = on;
       notify();
     },
+    setTerrainBrush(brush) {
+      if (!BRUSH_KINDS.includes(brush) || brush === terrainBrush) return;
+      terrainBrush = brush;
+      notify();
+    },
+    setBrushSize(feet) {
+      const size = clampBrushSize(feet);
+      if (!Number.isFinite(size) || size === brushSize) return;
+      brushSize = size;
+      notify();
+    },
     setSatelliteShown(on) {
       if (on === satelliteShown || query.groundImage() === null) return;
       satelliteShown = on;
@@ -1597,6 +1709,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
       moving = null;
       movingOpening = null;
       movingSurface = null;
+      stroke = null;
       movingYardItem = null;
       wallDrag = null;
       sizeEdit = null;
@@ -1689,6 +1802,7 @@ export function createEditor(options: EditorOptions = {}): Editor {
       moving = null;
       movingOpening = null;
       movingSurface = null;
+      stroke = null;
       movingYardItem = null;
       sinkTarget = null;
       dropClickPending = false;
@@ -1913,6 +2027,15 @@ function applyCommand(state: State, command: Command, newId: IdGenerator): State
       return withProject(editYard(project, (yard) => sendSurfaceToBack(yard, command.surfaceId)));
     case 'deleteSurface':
       return withProject(editYard(project, (yard) => removeSurface(yard, command.surfaceId)));
+    case 'brushTerrain': {
+      const extent = terrainExtent(project.site);
+      return withProject(
+        editYard(project, (yard) => {
+          const terrain = brushTerrain(yard.terrain, command.brush, command.size, extent, command.path);
+          return terrain === yard.terrain ? yard : { ...yard, terrain };
+        }),
+      );
+    }
     case 'placeYardItem': {
       const entry = catalogEntry(command.catalogId);
       const item = entry && newYardItem(entry, command.itemId ?? newId(), command.position, command.rotationDeg);
